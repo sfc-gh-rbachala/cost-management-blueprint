@@ -1,0 +1,102 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 4.2: CONFIGURE COST ANOMALY ALERTS
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- Notification integration: {{ cost_alert_notification_integration }}
+-- Monitoring warehouse: {{ cost_monitoring_warehouse }}
+-- =============================================================================
+
+USE ROLE SYSADMIN;
+
+{%- set db = platform_database_name | upper %}
+
+-- STEP 1: GRANT EXECUTE ALERT PRIVILEGE TO MONITORING WAREHOUSE ROLE
+GRANT EXECUTE ALERT ON ACCOUNT TO ROLE SYSADMIN;
+
+-- STEP 2: WAREHOUSE CREDIT SPIKE ALERT
+-- Fires when any warehouse uses > 2x its 7-day rolling average
+-- Note: ACCOUNT_USAGE views can lag up to 3 hours, so the alert checks
+-- yesterday's data (CURRENT_DATE() - 1) to avoid empty result sets at start of day.
+CREATE OR REPLACE ALERT {{ db }}.COST.COST_ALERT_WAREHOUSE_SPIKE
+  WAREHOUSE = {{ cost_monitoring_warehouse }}
+  SCHEDULE = '60 MINUTE'
+  IF (EXISTS (
+    SELECT warehouse_name, daily_credits, spike_threshold_2x
+    FROM {{ db }}.COST.V_COST_ANOMALY_BASELINE
+    WHERE usage_date = CURRENT_DATE() - 1
+      AND daily_credits > spike_threshold_2x
+      AND spike_threshold_2x IS NOT NULL
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+      AND (
+{%- for prefix in cost_target_prefixes %}
+        warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+      )
+{%- endif %}
+  ))
+  THEN
+    CALL SYSTEM$SEND_NOTIFICATION(
+      '{{ cost_alert_notification_integration }}',
+      (
+        SELECT OBJECT_CONSTRUCT(
+          'subject', 'Snowflake Cost Alert: Warehouse Credit Spike Detected',
+          'message',
+          '⚠️ One or more warehouses consumed credits at > 2x their 7-day average yesterday.\n\n' ||
+          'Top spikes:\n' ||
+          LISTAGG(
+            warehouse_name || ': ' || daily_credits || ' credits (threshold: ' || spike_threshold_2x || ')',
+            '\n'
+          ) WITHIN GROUP (ORDER BY daily_credits DESC)
+        )::VARCHAR
+        FROM {{ db }}.COST.V_COST_ANOMALY_BASELINE
+        WHERE usage_date = CURRENT_DATE() - 1
+          AND daily_credits > spike_threshold_2x
+          AND spike_threshold_2x IS NOT NULL
+        LIMIT 5
+      )
+    );
+
+-- STEP 3: NEW SERVERLESS COST CATEGORY ALERT
+-- Fires when a new serverless service type appears that wasn't present last week
+CREATE OR REPLACE ALERT {{ db }}.COST.COST_ALERT_NEW_SERVERLESS
+  WAREHOUSE = {{ cost_monitoring_warehouse }}
+  SCHEDULE = '360 MINUTE'
+  IF (EXISTS (
+    SELECT service_type
+    FROM {{ db }}.COST.V_COST_SERVERLESS_SUMMARY
+    WHERE week_start = DATE_TRUNC('week', CURRENT_DATE())
+      AND service_type NOT IN (
+        SELECT DISTINCT service_type
+        FROM {{ db }}.COST.V_COST_SERVERLESS_SUMMARY
+        WHERE week_start < DATE_TRUNC('week', CURRENT_DATE())
+      )
+  ))
+  THEN
+    CALL SYSTEM$SEND_NOTIFICATION(
+      '{{ cost_alert_notification_integration }}',
+      (
+        SELECT OBJECT_CONSTRUCT(
+          'subject', 'Snowflake Cost Alert: New Serverless Service Type Detected',
+          'message',
+          'A new serverless cost category appeared this week: ' ||
+          LISTAGG(service_type, ', ') WITHIN GROUP (ORDER BY service_type)
+        )::VARCHAR
+        FROM {{ db }}.COST.V_COST_SERVERLESS_SUMMARY
+        WHERE week_start = DATE_TRUNC('week', CURRENT_DATE())
+          AND service_type NOT IN (
+            SELECT DISTINCT service_type
+            FROM {{ db }}.COST.V_COST_SERVERLESS_SUMMARY
+            WHERE week_start < DATE_TRUNC('week', CURRENT_DATE())
+          )
+      )
+    );
+
+-- STEP 4: VERIFY ALERTS CREATED (IN SUSPENDED STATE)
+SHOW ALERTS IN SCHEMA {{ db }}.COST;
+
+-- STEP 5: RESUME ALL ALERTS
+-- IMPORTANT: Alerts are created in SUSPENDED state and will NOT fire until resumed.
+-- Run the statements below after verifying the CREATE statements above succeeded:
+ALTER ALERT {{ db }}.COST.COST_ALERT_WAREHOUSE_SPIKE RESUME;
+ALTER ALERT {{ db }}.COST.COST_ALERT_NEW_SERVERLESS RESUME;

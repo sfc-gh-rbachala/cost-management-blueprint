@@ -1,0 +1,42 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Query Timeout Configuration
+
+## Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **STATEMENT_TIMEOUT_IN_SECONDS** | {{ cost_query_timeout }} seconds |
+| **STATEMENT_QUEUED_TIMEOUT_IN_SECONDS** | 300 seconds |
+
+## SQL Generated
+
+The following account-level parameter changes are generated:
+
+1. Set `STATEMENT_TIMEOUT_IN_SECONDS = {{ cost_query_timeout }}` at the account level
+2. Set `STATEMENT_QUEUED_TIMEOUT_IN_SECONDS = 300` at the account level
+3. Verify current parameter values (pre-change)
+4. Verify applied parameter values (post-change confirmation)
+
+## Warehouse-Level Overrides
+
+For warehouses that need longer timeouts (e.g., large ETL jobs), add warehouse-level overrides **before** applying the account-level change. The generated SQL includes a template for common override scenarios:
+
+```sql
+-- Example: ETL warehouse with 2-hour timeout
+ALTER WAREHOUSE ETL_WH SET STATEMENT_TIMEOUT_IN_SECONDS = 7200;
+```
+
+Review and uncomment the appropriate override blocks in the generated SQL.
+
+## Impact Assessment
+
+Queries currently running within {{ cost_query_timeout }} seconds are unaffected. The timeout only impacts queries that **exceed** this duration. Check for long-running queries in `QUERY_HISTORY` before applying:
+
+```sql
+SELECT query_text, DATEDIFF('second', start_time, end_time) AS duration_seconds
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+WHERE DATEDIFF('second', start_time, end_time) > {{ cost_query_timeout }}
+  AND start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+ORDER BY duration_seconds DESC
+LIMIT 50;
+```

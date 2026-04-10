@@ -1,0 +1,11 @@
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+step_id: step_5f9a3c67
+slug: configure-budget-alerts-and-actions
+title: Configure Budget Alerts & Actions
+step_type: GENERAL
+published: true
+visibility_conditions:
+- answer_title: cost_enable_budgets
+  enabled: true
+  operator: is
+  value: 'Yes'

@@ -1,0 +1,38 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Budget Alert Configuration
+
+## Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Budget Credit Limit** | {{ cost_monthly_budget }} credits |
+| **Notification Integration** | {{ cost_budget_notification_integration }} |
+
+## SQL Generated
+
+1. Assign notification integration to the account budget
+2. Trigger test notification to validate delivery
+3. Query `NOTIFICATION_HISTORY` to confirm test delivery
+
+## Verifying Alert Delivery
+
+After applying, run the test notification trigger (included in generated SQL). You should receive a test message at `{{ cost_budget_notification_integration }}` within 5 minutes.
+
+If not received, check:
+```sql
+SELECT *
+FROM SNOWFLAKE.ACCOUNT_USAGE.NOTIFICATION_HISTORY
+WHERE CREATED >= DATEADD('hour', -1, CURRENT_TIMESTAMP())
+ORDER BY CREATED DESC;
+```
+
+Look for `STATUS = 'FAILED'` — this typically indicates a misconfigured notification integration endpoint.
+
+## Alert Thresholds Summary
+
+| Threshold | Credits | Action |
+|-----------|---------|--------|
+| 50% | {{ (cost_monthly_budget | int * 0.5) | int }} | Informational — review top spenders |
+| 75% | {{ (cost_monthly_budget | int * 0.75) | int }} | Warning — investigate anomalies |
+| 90% | {{ (cost_monthly_budget | int * 0.90) | int }} | High — consider suspending non-critical workloads |
+| 100% | {{ cost_monthly_budget }} | Critical — budget exceeded |

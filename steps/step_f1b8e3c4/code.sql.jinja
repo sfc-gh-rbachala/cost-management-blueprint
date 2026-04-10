@@ -1,0 +1,125 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 2.1: IDENTIFY IDLE & UNDERUTILIZED WAREHOUSES
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- Uses monitoring warehouse: {{ cost_monitoring_warehouse }}
+-- =============================================================================
+
+USE WAREHOUSE {{ cost_monitoring_warehouse }};
+
+-- QUERY 1: DORMANT WAREHOUSES (NO QUERIES IN 30+ DAYS)
+SELECT
+  w.warehouse_name,
+  MAX(qh.start_time)                                AS last_query_at,
+  DATEDIFF('day', MAX(qh.start_time), CURRENT_DATE()) AS days_dormant,
+  SUM(wmh.credits_used)                             AS total_credits_90d
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSES w
+LEFT JOIN SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY qh
+  ON w.warehouse_name = qh.warehouse_name
+  AND qh.start_time > DATEADD('day', -90, CURRENT_TIMESTAMP())
+LEFT JOIN SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY wmh
+  ON w.warehouse_name = wmh.warehouse_name
+  AND wmh.start_time > DATEADD('day', -90, CURRENT_TIMESTAMP())
+WHERE w.deleted IS NULL
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    w.warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY w.warehouse_name
+HAVING MAX(qh.start_time) IS NULL
+   OR DATEDIFF('day', MAX(qh.start_time), CURRENT_DATE()) > 30
+ORDER BY days_dormant DESC NULLS FIRST;
+
+-- QUERY 2: LOW UTILIZATION WAREHOUSES (< 20% ACTIVE COMPUTE RATIO)
+-- Note: This query joins WAREHOUSE_METERING_HISTORY and QUERY_HISTORY row-by-row
+-- using a BETWEEN time range. On accounts with high query volume this can be slow
+-- and expensive. If performance is a concern, pre-aggregate QUERY_HISTORY first
+-- (as done in QUERY 3 below) or narrow the time window.
+SELECT
+  wmh.warehouse_name,
+  SUM(wmh.credits_used)                            AS total_credits_30d,
+  COUNT(DISTINCT qh.query_id)                      AS query_count,
+  ROUND(
+    SUM(qh.execution_time) / 1000 /
+    NULLIF(DATEDIFF('second',
+      MIN(wmh.start_time),
+      MAX(wmh.end_time)), 0) * 100, 2
+  )                                                AS utilization_pct
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY wmh
+LEFT JOIN SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY qh
+  ON wmh.warehouse_name = qh.warehouse_name
+  AND qh.start_time BETWEEN wmh.start_time AND wmh.end_time
+WHERE wmh.start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    wmh.warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY wmh.warehouse_name
+HAVING utilization_pct < 20
+ORDER BY total_credits_30d DESC;
+
+-- QUERY 3: IDLE CREDIT ESTIMATE PER WAREHOUSE
+-- Estimates wasted credits from idle time based on current AUTO_SUSPEND settings
+SELECT
+  w.warehouse_name,
+  w.auto_suspend                                   AS current_auto_suspend_seconds,
+  w.size                                           AS warehouse_size,
+  SUM(wmh.credits_used)                            AS total_credits_30d,
+  -- Idle credits = total credits × (1 - utilization_pct / 100)
+  ROUND(
+    SUM(wmh.credits_used) *
+    (1 - COALESCE(qh_agg.utilization_pct, 100) / 100.0), 2
+  )                                                AS estimated_idle_credits_30d
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSES w
+JOIN SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY wmh
+  ON w.warehouse_name = wmh.warehouse_name
+LEFT JOIN (
+  SELECT
+    warehouse_name,
+    ROUND(
+      SUM(execution_time) / 1000 /
+      NULLIF(DATEDIFF('second',
+        MIN(start_time),
+        MAX(start_time)), 0) * 100, 2
+    ) AS utilization_pct
+  FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+  WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+  GROUP BY warehouse_name
+) qh_agg ON w.warehouse_name = qh_agg.warehouse_name
+WHERE wmh.start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+  AND w.deleted IS NULL
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    w.warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY w.warehouse_name, w.auto_suspend, w.size
+ORDER BY estimated_idle_credits_30d DESC;
+
+-- QUERY 4: WAREHOUSE LAST ACTIVITY
+SELECT
+  w.warehouse_name,
+  MAX(qh.start_time)                               AS last_query_at,
+  DATEDIFF('day', MAX(qh.start_time), CURRENT_DATE()) AS days_since_last_query
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSES w
+LEFT JOIN SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY qh
+  ON w.warehouse_name = qh.warehouse_name
+WHERE w.deleted IS NULL
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    w.warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY w.warehouse_name
+ORDER BY last_query_at ASC NULLS FIRST;

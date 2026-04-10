@@ -1,0 +1,81 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 1.2: ANALYZE SERVERLESS & STORAGE COSTS
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- Uses monitoring warehouse: {{ cost_monitoring_warehouse }}
+-- =============================================================================
+
+USE WAREHOUSE {{ cost_monitoring_warehouse }};
+
+-- QUERY 1: SNOWPIPE CREDIT CONSUMPTION (LAST 90 DAYS)
+SELECT
+  pipe_name,
+  DATE_TRUNC('month', start_time)      AS usage_month,
+  SUM(credits_used)                    AS monthly_credits,
+  SUM(bytes_inserted) / POWER(1024, 3) AS gb_loaded
+FROM SNOWFLAKE.ACCOUNT_USAGE.PIPE_USAGE_HISTORY
+WHERE start_time > DATEADD('day', -90, CURRENT_TIMESTAMP())
+GROUP BY pipe_name, usage_month
+ORDER BY usage_month DESC, monthly_credits DESC;
+
+-- QUERY 2: SERVERLESS TASK CREDITS (LAST 30 DAYS)
+SELECT
+  database_name,
+  schema_name,
+  name                                AS task_name,
+  SUM(credits_used)                   AS total_credits,
+  COUNT(*)                            AS executions,
+  AVG(credits_used)                   AS avg_credits_per_run,
+  MAX(credits_used)                   AS max_credits_single_run
+FROM SNOWFLAKE.ACCOUNT_USAGE.SERVERLESS_TASK_HISTORY
+WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+GROUP BY database_name, schema_name, name
+ORDER BY total_credits DESC
+LIMIT 25;
+
+-- QUERY 3: MATERIALIZED VIEW REFRESH CREDITS (LAST 30 DAYS)
+SELECT
+  database_name,
+  schema_name,
+  name                                AS view_name,
+  SUM(credits_used)                   AS total_credits,
+  COUNT(*)                            AS refresh_count,
+  AVG(credits_used)                   AS avg_credits_per_refresh
+FROM SNOWFLAKE.ACCOUNT_USAGE.MATERIALIZED_VIEW_REFRESH_HISTORY
+WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+GROUP BY database_name, schema_name, name
+ORDER BY total_credits DESC
+LIMIT 20;
+
+-- QUERY 4: SEARCH OPTIMIZATION CREDITS (LAST 30 DAYS)
+SELECT
+  database_name,
+  schema_name,
+  table_name,
+  SUM(credits_used)                   AS total_credits
+FROM SNOWFLAKE.ACCOUNT_USAGE.SEARCH_OPTIMIZATION_HISTORY
+WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+GROUP BY database_name, schema_name, table_name
+ORDER BY total_credits DESC
+LIMIT 20;
+
+-- QUERY 5: STORAGE BY DATABASE (CURRENT)
+SELECT
+  database_name,
+  ROUND(average_database_bytes / POWER(1024, 3), 2)   AS avg_database_gb,
+  ROUND(average_failsafe_bytes / POWER(1024, 3), 2)   AS avg_failsafe_gb,
+  ROUND((average_database_bytes + average_failsafe_bytes) / POWER(1024, 3), 2) AS total_gb
+FROM SNOWFLAKE.ACCOUNT_USAGE.DATABASE_STORAGE_USAGE_HISTORY
+WHERE USAGE_DATE = (SELECT MAX(USAGE_DATE) FROM SNOWFLAKE.ACCOUNT_USAGE.DATABASE_STORAGE_USAGE_HISTORY)
+ORDER BY total_gb DESC;
+
+-- QUERY 6: STORAGE GROWTH TREND (LAST 6 MONTHS)
+SELECT
+  DATE_TRUNC('month', usage_date)     AS usage_month,
+  ROUND(SUM(average_database_bytes) / POWER(1024, 3), 2)  AS total_database_gb,
+  ROUND(SUM(average_failsafe_bytes) / POWER(1024, 3), 2)  AS total_failsafe_gb
+FROM SNOWFLAKE.ACCOUNT_USAGE.DATABASE_STORAGE_USAGE_HISTORY
+WHERE usage_date > DATEADD('month', -6, CURRENT_DATE())
+GROUP BY usage_month
+ORDER BY usage_month DESC;

@@ -1,0 +1,58 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Warehouse Credit Consumption Analysis
+
+## Analysis Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Analysis Scope** | {{ cost_analysis_scope }} |
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+| **Target Prefixes** | {{ cost_target_prefixes | join(', ') }} |
+{%- endif %}
+| **Monitoring Warehouse** | {{ cost_monitoring_warehouse }} |
+
+## Queries Generated
+
+| # | Query | Purpose |
+|---|-------|---------|
+| 1 | 90-Day Credit Trend | Daily credits by warehouse over last 90 days |
+| 2 | Top Warehouses by Credits | Ranked warehouse spend last 30 days |
+| 3 | Top Users by Credits | User-level query credit attribution |
+| 4 | Hourly Usage Heatmap | Credits by day-of-week and hour-of-day |
+| 5 | Warehouse Utilization Rate | Active vs. idle credit breakdown |
+
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+
+## Scoped Prefixes
+
+Credit analysis is filtered to warehouses matching these prefixes:
+
+{%- for prefix in cost_target_prefixes %}
+- `{{ prefix | upper }}`
+{%- endfor %}
+
+> **Note:** Shared infrastructure warehouses (e.g., `GOVERNANCE_XS_WH`) are excluded from scoped analysis unless their prefix matches.
+{%- else %}
+
+## Full Account Scope
+
+All warehouses in the account are included. This provides the most complete picture of credit consumption and is recommended for initial discovery runs.
+{%- endif %}
+
+## What to Look For
+
+### Top Warehouses
+The top 3 warehouses by credit consumption typically account for 60–80% of total spend. Focus optimization efforts (Task 2) on these first.
+
+### Off-Hours Usage
+Credits consumed between 10pm–6am local time may indicate scheduled jobs running outside business hours. Check whether those warehouses have appropriate AUTO_SUSPEND settings.
+
+### Utilization Rate
+A warehouse with < 20% utilization (active compute vs. total running time) is a strong candidate for shorter AUTO_SUSPEND settings. See Step 2.3 for generated ALTER WAREHOUSE statements.
+
+### User Attribution
+Identify users submitting expensive queries. This helps determine whether query-level controls (Step 2.4) or warehouse assignment changes are needed.
+
+## Next Steps
+
+Take the list of top warehouses from Query 2 into Task 2 (Warehouse Optimization) for right-sizing and suspend tuning.

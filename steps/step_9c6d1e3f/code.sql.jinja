@@ -1,0 +1,99 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 4.3: GENERATE COST REVIEW REPORT
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- Review frequency: {{ cost_review_frequency }}
+-- Monitoring warehouse: {{ cost_monitoring_warehouse }}
+-- =============================================================================
+
+USE ROLE SYSADMIN;
+
+{%- set db = platform_database_name | upper %}
+{%- if cost_enable_alerts == 'Yes' %}
+  {%- set notif_integration = cost_alert_notification_integration %}
+{%- elif cost_enable_budgets == 'Yes' %}
+  {%- set notif_integration = cost_budget_notification_integration %}
+{%- else %}
+  {%- set notif_integration = 'YOUR_NOTIFICATION_INTEGRATION' %}
+{%- endif %}
+
+-- STEP 1: CREATE COST REVIEW REPORT TASK
+CREATE OR REPLACE TASK {{ db }}.COST.COST_REVIEW_REPORT
+  WAREHOUSE = {{ cost_monitoring_warehouse }}
+{%- if cost_review_frequency == 'Weekly' %}
+  SCHEDULE = 'USING CRON 0 8 * * 1 UTC'
+{%- elif cost_review_frequency == 'Monthly' %}
+  SCHEDULE = 'USING CRON 0 8 1 * * UTC'
+{%- else %}
+  SCHEDULE = 'USING CRON 0 8 1 1,4,7,10 * UTC'
+{%- endif %}
+AS
+DECLARE
+  v_top_warehouses VARCHAR;
+  v_serverless_summary VARCHAR;
+  v_storage_summary VARCHAR;
+  v_report_message VARCHAR;
+BEGIN
+  -- Build top warehouses section
+  SELECT LISTAGG(
+    warehouse_name || ': ' || weekly_credits || ' credits'
+    || IFF(wow_pct_change IS NOT NULL,
+           ' (' || IFF(wow_pct_change > 0, '+', '') || wow_pct_change || '% WoW)',
+           ' (no prior week)'),
+    '\n'
+  ) WITHIN GROUP (ORDER BY weekly_credits DESC)
+  INTO :v_top_warehouses
+  FROM {{ db }}.COST.V_COST_WEEKLY_TREND
+  WHERE week_start = DATE_TRUNC('week', DATEADD('week', -1, CURRENT_DATE()))
+  LIMIT 10;
+
+  -- Build serverless section
+  SELECT LISTAGG(
+    service_type || ': ' || weekly_credits || ' credits',
+    '\n'
+  ) WITHIN GROUP (ORDER BY weekly_credits DESC)
+  INTO :v_serverless_summary
+  FROM {{ db }}.COST.V_COST_SERVERLESS_SUMMARY
+  WHERE week_start = DATE_TRUNC('week', DATEADD('week', -1, CURRENT_DATE()));
+
+  -- Build storage section
+  SELECT LISTAGG(
+    database_name || ': ' || avg_database_gb || ' GB',
+    '\n'
+  ) WITHIN GROUP (ORDER BY avg_database_gb DESC)
+  INTO :v_storage_summary
+  FROM {{ db }}.COST.V_COST_STORAGE_GROWTH
+  WHERE usage_month = DATE_TRUNC('month', DATEADD('month', -1, CURRENT_DATE()))
+  LIMIT 10;
+
+  -- Compose full report
+  v_report_message :=
+    '=== Snowflake Cost Review Report ===\n'
+    || 'Period: {{ cost_review_frequency }} | Generated: ' || CURRENT_TIMESTAMP()::VARCHAR || '\n\n'
+    || '--- Top Warehouses ---\n'
+    || COALESCE(:v_top_warehouses, 'No data') || '\n\n'
+    || '--- Serverless Costs ---\n'
+    || COALESCE(:v_serverless_summary, 'None') || '\n\n'
+    || '--- Storage (last month) ---\n'
+    || COALESCE(:v_storage_summary, 'No data');
+
+  CALL SYSTEM$SEND_NOTIFICATION(
+    '{{ notif_integration }}',
+    OBJECT_CONSTRUCT(
+      'subject', 'Snowflake Cost Review Report',
+      'message', :v_report_message
+    )::VARCHAR
+  );
+
+  RETURN 'Cost review report sent successfully.';
+END;
+
+-- STEP 2: START THE TASK
+ALTER TASK {{ db }}.COST.COST_REVIEW_REPORT RESUME;
+
+-- STEP 3: VERIFY TASK IS SCHEDULED
+SHOW TASKS LIKE 'COST_REVIEW_REPORT' IN SCHEMA {{ db }}.COST;
+
+-- STEP 4: MANUAL TRIGGER FOR IMMEDIATE TEST (OPTIONAL)
+-- EXECUTE TASK {{ db }}.COST.COST_REVIEW_REPORT;

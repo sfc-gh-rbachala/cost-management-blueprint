@@ -1,0 +1,123 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 1.1: ANALYZE WAREHOUSE CREDIT CONSUMPTION
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- Uses monitoring warehouse: {{ cost_monitoring_warehouse }}
+-- Scope: {{ cost_analysis_scope }}
+-- =============================================================================
+
+USE WAREHOUSE {{ cost_monitoring_warehouse }};
+
+-- QUERY 1: 90-DAY CREDIT TREND BY WAREHOUSE
+SELECT
+  DATE_TRUNC('day', start_time)        AS usage_date,
+  warehouse_name,
+  SUM(credits_used)                    AS daily_credits,
+  SUM(credits_used_compute)            AS compute_credits,
+  SUM(credits_used_cloud_services)     AS cloud_service_credits
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+WHERE start_time > DATEADD('day', -90, CURRENT_TIMESTAMP())
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY usage_date, warehouse_name
+ORDER BY usage_date DESC, daily_credits DESC;
+
+-- QUERY 2: TOP WAREHOUSES BY CREDITS (LAST 30 DAYS)
+SELECT
+  warehouse_name,
+  SUM(credits_used)                                 AS total_credits_30d,
+  ROUND(SUM(credits_used) / SUM(SUM(credits_used)) OVER () * 100, 2) AS pct_of_account,
+  COUNT(DISTINCT DATE_TRUNC('day', start_time))     AS active_days,
+  MIN(start_time)                                   AS first_usage,
+  MAX(start_time)                                   AS last_usage
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY warehouse_name
+ORDER BY total_credits_30d DESC
+LIMIT 20;
+
+-- QUERY 3: TOP USERS BY CREDITS (LAST 30 DAYS)
+SELECT
+  user_name,
+  warehouse_name,
+  COUNT(*)                                    AS query_count,
+  SUM(credits_used_cloud_services)            AS cloud_credits,
+  AVG(execution_time) / 1000                 AS avg_exec_seconds,
+  MAX(execution_time) / 1000                 AS max_exec_seconds
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+  AND execution_status = 'SUCCESS'
+  AND warehouse_name IS NOT NULL
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY user_name, warehouse_name
+ORDER BY query_count DESC
+LIMIT 30;
+
+-- QUERY 4: HOURLY USAGE HEATMAP (DAY-OF-WEEK × HOUR)
+SELECT
+  DAYOFWEEKISO(start_time)             AS day_of_week_iso,
+  DAYNAME(start_time)                  AS day_name,
+  HOUR(start_time)                     AS hour_of_day,
+  SUM(credits_used)                    AS total_credits
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY day_of_week_iso, day_name, hour_of_day
+ORDER BY day_of_week_iso, hour_of_day;
+
+-- QUERY 5: WAREHOUSE UTILIZATION RATE
+-- Compares active query time vs. total metered time to identify idle waste
+-- Note: This query joins WAREHOUSE_METERING_HISTORY and QUERY_HISTORY row-by-row
+-- across a 30-day time range. On accounts with high query volume this can be slow
+-- and expensive. If performance is a concern, pre-aggregate QUERY_HISTORY first
+-- or narrow the time window.
+SELECT
+  wmh.warehouse_name,
+  SUM(wmh.credits_used)                AS total_credits,
+  COUNT(DISTINCT qh.query_id)          AS query_count,
+  SUM(qh.execution_time) / 1000        AS total_active_seconds,
+  ROUND(
+    SUM(qh.execution_time) / 1000 /
+    NULLIF(DATEDIFF('second',
+      MIN(wmh.start_time),
+      MAX(wmh.end_time)), 0) * 100, 2
+  )                                    AS utilization_pct
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY wmh
+LEFT JOIN SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY qh
+  ON wmh.warehouse_name = qh.warehouse_name
+  AND qh.start_time BETWEEN wmh.start_time AND wmh.end_time
+WHERE wmh.start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    wmh.warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY wmh.warehouse_name
+ORDER BY total_credits DESC;

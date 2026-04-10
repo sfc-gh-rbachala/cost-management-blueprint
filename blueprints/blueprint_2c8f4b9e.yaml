@@ -1,0 +1,52 @@
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+blueprint_id: blueprint_2c8f4b9e
+slug: cost-management
+name: Cost Management & Optimization
+summary: Analyze, optimize, and govern Snowflake credit consumption across warehouses,
+  serverless compute, and storage
+overview: 'This repeatable workflow guides you through understanding where your Snowflake
+  credits are going, reducing unnecessary spend, and establishing ongoing cost governance.
+  It complements the per-product resource monitors created by Data Product Setup by
+  operating at the account level — covering serverless compute, storage growth, and
+  organization-wide spending trends.
+
+
+  **What You Will Do:**
+
+  - **Assess**: Break down credit consumption by warehouse, user, service type, and
+  team. Build cost attribution views for chargeback and showback reporting.
+
+  - **Optimize**: Identify idle and over-provisioned warehouses, generate right-sizing
+  recommendations, and configure AUTO_SUSPEND and query timeout controls.
+
+  - **Govern**: Create account-level Snowflake Budgets with threshold alerts at 50%,
+  75%, 90%, and 100% of your monthly credit limit.
+
+  - **Monitor**: Create persistent monitoring views, configure cost anomaly alerts
+  for credit spikes, and schedule a recurring cost review report.
+
+
+  **Key Features:**
+
+  - Non-destructive by default: Tasks 1 and 4 are read-only. Task 2 generates ALTER
+  WAREHOUSE statements for review (not auto-applied).
+
+  - Works at any scale: From single-warehouse accounts to large multi-team deployments
+
+  - Complements existing blueprints: Data Product Setup handles per-product resource
+  monitors; this blueprint operates at the account/org level
+
+  - Conditional tasks: Warehouse optimization and budget governance are gated by your
+  answers — only the work you need is shown
+
+
+  Run this workflow quarterly to identify new optimization opportunities as your
+  account usage evolves.
+
+  '
+is_repeatable: true
+tasks:
+- task_a1f37d82
+- task_b5c29e34
+- task_c8d14f76
+- task_d7e25a91

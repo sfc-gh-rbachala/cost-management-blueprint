@@ -1,0 +1,47 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Idle & Underutilized Warehouse Analysis
+
+## Analysis Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Analysis Scope** | {{ cost_analysis_scope }} |
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+| **Target Prefixes** | {{ cost_target_prefixes | join(', ') }} |
+{%- endif %}
+| **Monitoring Warehouse** | {{ cost_monitoring_warehouse }} |
+
+## Queries Generated
+
+| # | Query | Purpose |
+|---|-------|---------|
+| 1 | Dormant Warehouses | Warehouses with no queries in last 30 days |
+| 2 | Low Utilization Warehouses | Warehouses with < 20% active compute ratio |
+| 3 | Idle Credit Estimate | Estimated wasted credits per warehouse from idle time |
+| 4 | Warehouse Last Activity | Most recent query timestamp per warehouse |
+
+## What to Look For
+
+### Dormant Warehouses
+Warehouses with no queries in 30+ days should be suspended or dropped:
+- **Suspend**: `ALTER WAREHOUSE <name> SUSPEND;`
+- **Drop** (after confirming no scheduled jobs): `DROP WAREHOUSE <name>;`
+
+### High Idle Credit Estimate
+Warehouses with estimated idle credits > 100/month are the highest ROI optimization targets. Take these into Step 2.3 for AUTO_SUSPEND tuning.
+
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+
+## Scoped Analysis
+
+Analysis is limited to warehouses matching prefixes: **{{ cost_target_prefixes | join(', ') }}**.
+{%- endif %}
+
+## Prioritization Guide
+
+| Idle Credits/Month | Priority | Action |
+|--------------------|---------|--------|
+| > 500 | Critical | Immediate AUTO_SUSPEND to 60s |
+| 100–500 | High | Review and tune within 1 week |
+| 10–100 | Medium | Include in next optimization cycle |
+| < 10 | Low | Acceptable; no action needed |

@@ -1,0 +1,37 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Account-Level Budget Configuration
+
+## Budget Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Monthly Credit Budget** | {{ cost_monthly_budget }} credits |
+| **50% Alert Threshold** | {{ (cost_monthly_budget | int * 0.5) | int }} credits |
+| **75% Alert Threshold** | {{ (cost_monthly_budget | int * 0.75) | int }} credits |
+| **90% Alert Threshold** | {{ (cost_monthly_budget | int * 0.90) | int }} credits |
+| **100% Alert Threshold** | {{ cost_monthly_budget }} credits |
+| **Notification Integration** | {{ cost_budget_notification_integration }} |
+
+## SQL Generated
+
+1. Create account-level budget with `{{ cost_monthly_budget }}` credit limit
+2. Set alert thresholds at 50%, 75%, 90%, and 100%
+3. Assign notification integration `{{ cost_budget_notification_integration }}` to budget
+4. Query to verify budget creation and current spend status
+
+## After Applying
+
+Check current budget utilization:
+```sql
+SELECT *
+FROM TABLE(SNOWFLAKE.CORE.ACCOUNT_BUDGET!GET_SPENDING_HISTORY(
+  TIME_LOWER_BOUND => DATEADD('day', -28, CURRENT_TIMESTAMP()),
+  TIME_UPPER_BOUND => CURRENT_TIMESTAMP()
+));
+```
+
+## Notes
+
+- Budgets operate on a rolling **28-day** window, not a calendar month
+- Budget alerts are **notification only** — they do not suspend resources
+- Monitor `SNOWFLAKE.ACCOUNT_USAGE.NOTIFICATION_HISTORY` if alerts are not received

@@ -1,0 +1,47 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 3.1: CREATE ACCOUNT-LEVEL BUDGETS
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- Monthly credit budget: {{ cost_monthly_budget }}
+-- Notification integration: {{ cost_budget_notification_integration }}
+-- =============================================================================
+
+USE ROLE ACCOUNTADMIN;
+
+-- STEP 1: VERIFY BUDGET_ADMIN ROLE IS AVAILABLE
+SHOW ROLES LIKE 'BUDGET_ADMIN';
+
+-- STEP 2: CREATE THE ACCOUNT-LEVEL BUDGET
+-- Note: SNOWFLAKE.CORE.ACCOUNT_BUDGET! is a class instance method
+CALL SNOWFLAKE.CORE.ACCOUNT_BUDGET!CREATE(
+  SPENDING_LIMIT => {{ cost_monthly_budget }}
+);
+
+-- STEP 3: ADD NOTIFICATION INTEGRATION FOR BUDGET ALERTS
+-- Note: SET_SPENDING_LIMIT updates the monthly credit limit (does not configure thresholds).
+-- Alert thresholds (50%, 75%, 90%, 100%) are automatically set by Snowflake Budgets.
+CALL SNOWFLAKE.CORE.ACCOUNT_BUDGET!SET_SPENDING_LIMIT({{ cost_monthly_budget }});
+
+CALL SNOWFLAKE.CORE.ACCOUNT_BUDGET!ADD_NOTIFICATION_INTEGRATION(
+  '{{ cost_budget_notification_integration }}'
+);
+
+-- STEP 4: VERIFY BUDGET CREATION
+SELECT *
+FROM TABLE(SNOWFLAKE.CORE.ACCOUNT_BUDGET!GET_SPENDING_HISTORY(
+  TIME_LOWER_BOUND => DATEADD('day', -28, CURRENT_TIMESTAMP()),
+  TIME_UPPER_BOUND => CURRENT_TIMESTAMP()
+));
+
+-- STEP 5: CHECK CURRENT SPENDING vs. BUDGET (ALL COMPUTE TYPES)
+-- Uses GET_SPENDING_HISTORY which covers warehouse, serverless, Snowpipe, Cortex AI, and all
+-- other compute — the same scope the budget tracks. WAREHOUSE_METERING_HISTORY alone undercounts.
+SELECT
+  SUM(credits_used)                                                    AS total_credits_used_28d,
+  {{ cost_monthly_budget }}                                            AS budget_limit,
+  ROUND(SUM(credits_used) / {{ cost_monthly_budget }} * 100, 2)       AS pct_of_budget
+FROM TABLE(SNOWFLAKE.CORE.ACCOUNT_BUDGET!GET_SPENDING_HISTORY(
+  TIME_LOWER_BOUND => DATEADD('day', -28, CURRENT_TIMESTAMP()),
+  TIME_UPPER_BOUND => CURRENT_TIMESTAMP()
+));

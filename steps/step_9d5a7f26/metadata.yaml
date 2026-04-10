@@ -1,0 +1,11 @@
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+step_id: step_9d5a7f26
+slug: right-size-warehouses
+title: Right-Size Warehouses
+step_type: GENERAL
+published: true
+visibility_conditions:
+- answer_title: cost_optimize_warehouses
+  enabled: true
+  operator: is
+  value: 'Yes'

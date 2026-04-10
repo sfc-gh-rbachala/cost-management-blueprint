@@ -1,0 +1,11 @@
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+step_id: step_4c1e8d2b
+slug: create-account-level-budgets
+title: Create Account-Level Budgets
+step_type: GENERAL
+published: true
+visibility_conditions:
+- answer_title: cost_enable_budgets
+  enabled: true
+  operator: is
+  value: 'Yes'

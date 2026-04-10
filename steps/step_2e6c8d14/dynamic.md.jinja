@@ -1,0 +1,43 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Auto-Suspend & Auto-Resume Optimization
+
+## Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Analysis Scope** | {{ cost_analysis_scope }} |
+| **Default AUTO_SUSPEND Target** | {{ cost_auto_suspend_default }} seconds |
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+| **Target Prefixes** | {{ cost_target_prefixes | join(', ') }} |
+{%- endif %}
+
+## Queries Generated
+
+| # | Query | Purpose |
+|---|-------|---------|
+| 1 | Current AUTO_SUSPEND Inventory | Current settings per warehouse |
+| 2 | Warehouses Above Target Threshold | Warehouses with AUTO_SUSPEND > {{ cost_auto_suspend_default }}s |
+| 3 | Generated ALTER Statements | ALTER WAREHOUSE SET AUTO_SUSPEND = {{ cost_auto_suspend_default }} for candidates |
+
+## Summary
+
+Warehouses with `AUTO_SUSPEND > {{ cost_auto_suspend_default }}` seconds are candidates for optimization. The generated SQL sets AUTO_SUSPEND to **{{ cost_auto_suspend_default }} seconds** (your configured target) for all qualifying warehouses.
+
+Individual warehouses may need higher values — review with owners before applying.
+
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+
+## Scoped Analysis
+
+ALTER statements are generated only for warehouses matching prefixes: **{{ cost_target_prefixes | join(', ') }}**.
+{%- endif %}
+
+## Expected Savings Calculation
+
+For each warehouse reduced from the current setting to {{ cost_auto_suspend_default }}s:
+
+```
+Savings = (current_suspend_seconds - {{ cost_auto_suspend_default }}) × credits_per_second × avg_idle_events_per_day × 30
+```
+
+The current inventory query includes estimated monthly savings per warehouse based on historical idle patterns.

@@ -1,0 +1,71 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 2.3: OPTIMIZE AUTO-SUSPEND & AUTO-RESUME
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- Target AUTO_SUSPEND: {{ cost_auto_suspend_default }} seconds
+-- =============================================================================
+
+USE WAREHOUSE {{ cost_monitoring_warehouse }};
+
+-- QUERY 1: CURRENT AUTO_SUSPEND INVENTORY
+SELECT
+  warehouse_name,
+  size,
+  auto_suspend                                        AS current_auto_suspend_seconds,
+  auto_resume,
+  CASE
+    WHEN auto_suspend > {{ cost_auto_suspend_default }} THEN 'OPTIMIZE'
+    WHEN auto_suspend = 0 THEN 'NEVER SUSPENDS — REVIEW'
+    ELSE 'OK'
+  END                                                AS status
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSES
+WHERE deleted IS NULL
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+ORDER BY auto_suspend DESC;
+
+-- QUERY 2: WAREHOUSES ABOVE TARGET THRESHOLD
+SELECT
+  warehouse_name,
+  size,
+  auto_suspend                                        AS current_suspend_seconds,
+  {{ cost_auto_suspend_default }}                     AS target_suspend_seconds,
+  (auto_suspend - {{ cost_auto_suspend_default }})    AS seconds_to_reduce
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSES
+WHERE deleted IS NULL
+  AND auto_suspend > {{ cost_auto_suspend_default }}
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+ORDER BY auto_suspend DESC;
+
+-- QUERY 3: GENERATED ALTER WAREHOUSE STATEMENTS
+-- ** FOR REVIEW ONLY — DO NOT APPLY WITHOUT CONFIRMING WITH WAREHOUSE OWNERS **
+SELECT
+  'ALTER WAREHOUSE ' || warehouse_name ||
+  ' SET AUTO_SUSPEND = {{ cost_auto_suspend_default }}' ||
+  ' AUTO_RESUME = TRUE;'                              AS alter_statement,
+  warehouse_name,
+  size,
+  auto_suspend                                        AS current_auto_suspend
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSES
+WHERE deleted IS NULL
+  AND auto_suspend > {{ cost_auto_suspend_default }}
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+ORDER BY auto_suspend DESC;

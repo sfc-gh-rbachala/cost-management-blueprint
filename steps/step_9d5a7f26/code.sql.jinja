@@ -1,0 +1,128 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 2.2: RIGHT-SIZE WAREHOUSES
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- Uses monitoring warehouse: {{ cost_monitoring_warehouse }}
+-- =============================================================================
+
+USE WAREHOUSE {{ cost_monitoring_warehouse }};
+
+-- QUERY 1: SPILL ANALYSIS — FIND UNDER-PROVISIONED WAREHOUSES
+SELECT
+  warehouse_name,
+  COUNT(*)                                            AS query_count,
+  SUM(bytes_spilled_to_local_storage)  / POWER(1024,3)  AS total_local_spill_gb,
+  SUM(bytes_spilled_to_remote_storage) / POWER(1024,3)  AS total_remote_spill_gb,
+  ROUND(
+    SUM(bytes_spilled_to_remote_storage) * 100.0 /
+    NULLIF(SUM(bytes_processed), 0), 2
+  )                                                   AS remote_spill_pct
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+  AND execution_status = 'SUCCESS'
+  AND warehouse_name IS NOT NULL
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY warehouse_name
+HAVING total_remote_spill_gb > 0
+ORDER BY total_remote_spill_gb DESC;
+
+-- QUERY 2: AVG QUERY EXECUTION TIME BY WAREHOUSE
+SELECT
+  warehouse_name,
+  warehouse_size,
+  COUNT(*)                                            AS query_count,
+  ROUND(AVG(execution_time) / 1000, 2)               AS avg_exec_seconds,
+  ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP
+    (ORDER BY execution_time) / 1000, 2)             AS median_exec_seconds,
+  ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP
+    (ORDER BY execution_time) / 1000, 2)             AS p95_exec_seconds,
+  ROUND(MAX(execution_time) / 1000, 2)               AS max_exec_seconds
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+  AND execution_status = 'SUCCESS'
+  AND warehouse_name IS NOT NULL
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY warehouse_name, warehouse_size
+ORDER BY avg_exec_seconds ASC;
+
+-- QUERY 3: OVER-PROVISIONED CANDIDATES
+-- Large warehouses (L, XL, 2XL+) running mostly < 1 second queries
+SELECT
+  warehouse_name,
+  warehouse_size,
+  COUNT(*)                                            AS query_count,
+  ROUND(AVG(execution_time) / 1000, 3)               AS avg_exec_seconds,
+  SUM(credits_used_cloud_services)                   AS total_cloud_credits,
+  '-- Review: ' || warehouse_name || ' (size ' || warehouse_size ||
+    ') runs avg ' || ROUND(AVG(execution_time)/1000,2) || 's queries. '
+    || 'Consider downsizing.'                        AS recommendation
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+  AND execution_status = 'SUCCESS'
+  AND warehouse_size IN ('Large', 'X-Large', '2X-Large', '3X-Large', '4X-Large')
+  AND warehouse_name IS NOT NULL
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY warehouse_name, warehouse_size
+HAVING AVG(execution_time) < 2000  -- avg < 2 seconds
+ORDER BY query_count DESC;
+
+-- QUERY 4: GENERATED ALTER WAREHOUSE STATEMENTS FOR REVIEW
+-- ** FOR REVIEW ONLY — DO NOT APPLY WITHOUT TESTING **
+-- Downsize warehouses that are over-provisioned (low avg execution time, no spill)
+SELECT
+  'ALTER WAREHOUSE ' || qh.warehouse_name ||
+  ' SET WAREHOUSE_SIZE = ''' ||
+  CASE qh.warehouse_size
+    WHEN 'X-Large'  THEN 'Large'
+    WHEN 'Large'    THEN 'Medium'
+    WHEN 'Medium'   THEN 'Small'
+    ELSE 'X-Small'
+  END || ''';'                                        AS resize_statement,
+  qh.warehouse_name,
+  qh.warehouse_size                                   AS current_size,
+  ROUND(AVG(qh.execution_time) / 1000, 2)            AS avg_exec_seconds,
+  COUNT(*)                                            AS query_count_30d,
+  SUM(sp.total_remote_spill_gb)                      AS total_remote_spill_gb
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY qh
+LEFT JOIN (
+  SELECT warehouse_name,
+    SUM(bytes_spilled_to_remote_storage) / POWER(1024,3) AS total_remote_spill_gb
+  FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+  WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+    AND execution_status = 'SUCCESS'
+  GROUP BY warehouse_name
+) sp ON qh.warehouse_name = sp.warehouse_name
+WHERE qh.start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+  AND qh.execution_status = 'SUCCESS'
+  AND qh.warehouse_size IN ('Large', 'X-Large', '2X-Large')
+  AND qh.warehouse_name IS NOT NULL
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    qh.warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY qh.warehouse_name, qh.warehouse_size, sp.total_remote_spill_gb
+HAVING AVG(qh.execution_time) < 2000     -- avg < 2s: over-provisioned
+   AND COALESCE(sp.total_remote_spill_gb, 0) = 0  -- no remote spill
+ORDER BY avg_exec_seconds ASC;

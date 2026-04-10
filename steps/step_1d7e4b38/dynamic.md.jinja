@@ -1,0 +1,54 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Cost Monitoring Views
+
+## Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Analysis Scope** | {{ cost_analysis_scope }} |
+| **Monitoring Warehouse** | {{ cost_monitoring_warehouse }} |
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+| **Target Prefixes** | {{ cost_target_prefixes | join(', ') }} |
+{%- endif %}
+
+## Views Created
+
+| View | Location | Purpose |
+|------|----------|---------|
+| `V_COST_WEEKLY_TREND` | {{ platform_database_name | upper }}.COST | 13-week rolling credits with WoW change |
+| `V_COST_TOP_QUERIES` | {{ platform_database_name | upper }}.COST | Top queries by credits (last 30 days) |
+| `V_COST_SERVERLESS_SUMMARY` | {{ platform_database_name | upper }}.COST | Serverless credits by service and week |
+| `V_COST_STORAGE_GROWTH` | {{ platform_database_name | upper }}.COST | Monthly storage growth by database |
+| `V_COST_ANOMALY_BASELINE` | {{ platform_database_name | upper }}.COST | 7-day rolling average and 2x spike threshold |
+
+## Access Control
+
+After creation, grant SELECT to monitoring roles:
+```sql
+GRANT SELECT ON ALL VIEWS IN SCHEMA {{ platform_database_name | upper }}.COST TO ROLE FINOPS_ANALYST;
+GRANT SELECT ON ALL VIEWS IN SCHEMA {{ platform_database_name | upper }}.COST TO ROLE SYSADMIN;
+```
+
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+
+## Scoped Views
+
+Views are filtered to objects associated with prefixes: **{{ cost_target_prefixes | join(', ') }}**.
+{%- endif %}
+
+## Scheduling the Review Report
+
+These views are queried by the Cost Review Report task (Step 4.3) on your configured schedule. After creating the views, proceed to Step 4.3 to set up the scheduled report.
+
+{%- if cost_enable_alerts == 'Yes' %}
+
+## Alert Prerequisites
+
+Cost anomaly alerts (Step 4.2) are enabled. Before proceeding, confirm:
+
+- Notification integration exists: `{{ cost_alert_notification_integration }}`
+- The monitoring warehouse `{{ cost_monitoring_warehouse }}` has `EXECUTE ALERT` privilege
+{%- else %}
+
+> **Step 4.2 (Cost Anomaly Alerts) is disabled** — it will be skipped. Only monitoring views and the review report will be created.
+{%- endif %}

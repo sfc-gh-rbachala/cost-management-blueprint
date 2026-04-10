@@ -1,0 +1,48 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 2.4: CONFIGURE QUERY TIMEOUT CONTROLS
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- STATEMENT_TIMEOUT_IN_SECONDS: {{ cost_query_timeout }}
+-- =============================================================================
+
+USE ROLE ACCOUNTADMIN;
+
+-- STEP 1: VERIFY CURRENT SETTINGS (PRE-CHANGE)
+SHOW PARAMETERS LIKE 'STATEMENT_TIMEOUT_IN_SECONDS' IN ACCOUNT;
+SHOW PARAMETERS LIKE 'STATEMENT_QUEUED_TIMEOUT_IN_SECONDS' IN ACCOUNT;
+
+-- STEP 2: CHECK FOR QUERIES CURRENTLY EXCEEDING YOUR TARGET TIMEOUT
+-- ** Run this BEFORE applying the timeout to assess impact **
+SELECT
+  user_name,
+  warehouse_name,
+  query_type,
+  ROUND(execution_time / 1000, 0)         AS execution_seconds,
+  LEFT(query_text, 200)                   AS query_preview
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+WHERE start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+  AND execution_status = 'SUCCESS'
+  AND execution_time / 1000 > {{ cost_query_timeout }}
+ORDER BY execution_time DESC
+LIMIT 50;
+
+-- STEP 3: APPLY ACCOUNT-LEVEL TIMEOUT
+-- ** Review the query above before running this **
+ALTER ACCOUNT SET STATEMENT_TIMEOUT_IN_SECONDS = {{ cost_query_timeout }};
+
+-- Also set queue timeout to prevent pileups (300s = 5 minutes max queue wait)
+ALTER ACCOUNT SET STATEMENT_QUEUED_TIMEOUT_IN_SECONDS = 300;
+
+-- STEP 4: ADD WAREHOUSE-LEVEL OVERRIDES FOR KNOWN LONG-RUNNING WORKLOADS
+-- Uncomment and customize for each warehouse that legitimately needs longer timeouts:
+
+-- Example: ETL warehouse running overnight batch (2-hour timeout)
+-- ALTER WAREHOUSE ETL_WH SET STATEMENT_TIMEOUT_IN_SECONDS = 7200;
+
+-- Example: Data science / ML training warehouse (4-hour timeout)
+-- ALTER WAREHOUSE DS_WH SET STATEMENT_TIMEOUT_IN_SECONDS = 14400;
+
+-- STEP 5: VERIFY APPLIED SETTINGS
+SHOW PARAMETERS LIKE 'STATEMENT_TIMEOUT_IN_SECONDS' IN ACCOUNT;
+SHOW PARAMETERS LIKE 'STATEMENT_QUEUED_TIMEOUT_IN_SECONDS' IN ACCOUNT;

@@ -1,0 +1,52 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Serverless & Storage Cost Analysis
+
+## Analysis Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Analysis Scope** | {{ cost_analysis_scope }} |
+| **Monitoring Warehouse** | {{ cost_monitoring_warehouse }} |
+
+## Queries Generated
+
+| # | Query | Purpose |
+|---|-------|---------|
+| 1 | Snowpipe Credit Consumption | Credits by pipe, 30-day and 90-day totals |
+| 2 | Serverless Task Credits | Credits by task, including user-managed vs. serverless comparison |
+| 3 | Materialized View Refresh Costs | Credits by MV, flagging high-refresh-cost views |
+| 4 | Search Optimization Credits | Credits by table with search optimization enabled |
+| 5 | Storage by Database | Active storage, Fail-safe, and Time Travel by database |
+| 6 | Storage Growth Trend | Month-over-month storage growth |
+
+## Serverless Cost Summary
+
+This step surfaces credits that are **not** tracked in `WAREHOUSE_METERING_HISTORY`:
+
+| Service | View | Typical % of Account |
+|---------|------|----------------------|
+| Snowpipe | `PIPE_USAGE_HISTORY` | 2–10% for ingestion-heavy accounts |
+| Serverless Tasks | `SERVERLESS_TASK_HISTORY` | 1–5% |
+| Materialized Views | `MATERIALIZED_VIEW_REFRESH_HISTORY` | 1–3% |
+| Search Optimization | `SEARCH_OPTIMIZATION_HISTORY` | 0.5–2% |
+
+## What to Look For
+
+### High Snowpipe Credits
+Pipes consuming > 100 credits/month are worth reviewing. Consider:
+- Batching small files into fewer, larger loads
+- Switching low-volume pipes to scheduled `COPY INTO`
+- Reviewing file arrival frequency
+
+### Serverless Task Over-Provisioning
+Serverless tasks set with `USER_TASK_MANAGED_INITIAL_WAREHOUSE_SIZE = 'LARGE'` are common sources of unnecessary spend. Most tasks run efficiently on `XSMALL` or `SMALL`.
+
+### Storage Time Travel
+Databases with `DATA_RETENTION_TIME_IN_DAYS = 90` accumulate significant Fail-safe and Time Travel storage costs. Review whether long retention is needed for all tables.
+
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+
+## Scoped Analysis
+
+Storage and serverless analysis is limited to objects associated with prefixes: **{{ cost_target_prefixes | join(', ') }}**.
+{%- endif %}

@@ -1,0 +1,61 @@
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+task_id: task_a1f37d82
+slug: cost-visibility-and-attribution
+title: Cost Visibility & Attribution
+summary: |
+  Analyze where Snowflake credits are being consumed — warehouses, serverless
+  compute, and storage — and create attribution views that map costs to
+  teams or data products. All queries are read-only diagnostics.
+role_requirements:
+  - ACCOUNTADMIN
+  - SYSADMIN
+external_requirements:
+  - ACCOUNTADMIN role (or SNOWFLAKE.USAGE_VIEWER system role) for reading Account Usage
+  - SYSADMIN role for creating attribution views in the governance database
+  - SNOWFLAKE database IMPORTED PRIVILEGES granted
+  - Governance/infrastructure database must exist (created in Platform Foundation Setup)
+personas:
+  - FinOps Analyst
+  - Platform Administrator
+  - Team Lead
+description: |
+  ## **What You Will Accomplish**
+
+  By completing this task, you will have a complete breakdown of credit
+  consumption by warehouse, user, and service type, plus persistent attribution
+  views that map costs to teams or data products for chargeback/showback
+  reporting.
+
+  ## **Steps in This Task**
+
+  | Step | Title | Purpose | Conditional |
+  |------|-------|---------|-------------|
+  | 1.1 | Analyze Warehouse Credit Consumption | Break down credits by warehouse, user, and time. Identify top cost drivers. | No |
+  | 1.2 | Analyze Serverless & Storage Costs | Surface Snowpipe, task, materialized view, and storage costs often missed. | No |
+  | 1.3 | Build Cost Attribution Views | Create persistent views mapping warehouse costs to teams/data products. | No |
+
+  ## **Key Decisions**
+
+  | Decision | Impact |
+  |----------|--------|
+  | Analysis scope (full account vs. specific data products) | Determines breadth of cost queries |
+  | Attribution method (naming conventions vs. object tags vs. both) | Determines how costs are mapped to teams |
+
+  ## **Deliverables**
+
+  - ✅ 90-day warehouse credit consumption trend
+  - ✅ Top warehouse and user credit attribution
+  - ✅ Serverless and storage cost breakdown
+  - ✅ `GOVERNANCE.COST.V_COST_ATTRIBUTION_DAILY` view
+  - ✅ `GOVERNANCE.COST.V_COST_ATTRIBUTION_MONTHLY` view
+
+  ## **More Information**
+
+  * [Understanding Compute Costs](https://docs.snowflake.com/en/user-guide/cost-understanding-compute) — How credits are calculated
+  * [WAREHOUSE_METERING_HISTORY](https://docs.snowflake.com/en/sql-reference/account-usage/warehouse_metering_history) — Credit consumption records
+  * [Object Tagging](https://docs.snowflake.com/en/user-guide/object-tagging) — Tag-based cost attribution
+steps:
+- step_3b7f1c2a
+- step_8e4d5f93
+- step_6a2c9b7d
+prerequisites: []

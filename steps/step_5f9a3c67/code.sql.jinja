@@ -1,0 +1,40 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 3.2: CONFIGURE BUDGET ALERTS & ACTIONS
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- Notification integration: {{ cost_budget_notification_integration }}
+-- Budget limit: {{ cost_monthly_budget }} credits
+-- =============================================================================
+
+USE ROLE ACCOUNTADMIN;
+
+-- STEP 1: VERIFY NOTIFICATION INTEGRATION EXISTS
+SHOW INTEGRATIONS LIKE '{{ cost_budget_notification_integration }}';
+
+-- STEP 2: ASSIGN NOTIFICATION INTEGRATION TO BUDGET
+CALL SNOWFLAKE.CORE.ACCOUNT_BUDGET!ADD_NOTIFICATION_INTEGRATION(
+  '{{ cost_budget_notification_integration }}'
+);
+
+-- STEP 3: TRIGGER TEST NOTIFICATION (validates end-to-end delivery)
+-- This sends a test message to your notification endpoint
+CALL SNOWFLAKE.CORE.ACCOUNT_BUDGET!TRIGGER_NOTIFICATION();
+
+-- STEP 4: VERIFY NOTIFICATION HISTORY
+-- Check within 5 minutes of running Step 3
+SELECT
+  created                          AS notification_sent_at,
+  status,
+  message_source,
+  error_message
+FROM SNOWFLAKE.ACCOUNT_USAGE.NOTIFICATION_HISTORY
+WHERE created > DATEADD('minute', -10, CURRENT_TIMESTAMP())
+ORDER BY created DESC;
+
+-- STEP 5: VERIFY CURRENT BUDGET STATUS AND ALERT THRESHOLDS
+SELECT *
+FROM TABLE(SNOWFLAKE.CORE.ACCOUNT_BUDGET!GET_SPENDING_HISTORY(
+  TIME_LOWER_BOUND => DATEADD('day', -28, CURRENT_TIMESTAMP()),
+  TIME_UPPER_BOUND => CURRENT_TIMESTAMP()
+));

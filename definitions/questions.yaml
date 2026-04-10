@@ -1,0 +1,416 @@
+# Questions for Cost Management & Optimization Blueprint
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+
+# Shared: platform_database_name is used across all templates
+- answer_title: platform_database_name
+  question_text: What do you want to name the platform database?
+  answer_type: text
+  is_org_scope: true
+  guidance: "**What is the Platform/Infrastructure Database?**  \n  The Infrastructure Database is a centralized\
+    \ \"hub\" database that houses platform-wide objects including tags, network rules, governance policies,\
+    \ and shared procedures. It is owned by the central platform team and shared across all accounts in\
+    \ multi-account deployments.  \n  **Recommended Naming Approach:**  \n  Use a name that clearly identifies\
+    \ this as a platform-owned, infrastructure-focused database. The format should be: \\<domain\\>\\\
+    _\\<dataproduct\\>  \n  * **Domain:** Use plat (short for \"platform\") or your platform team's acronym\
+    \ (e.g., cdp, snow, data)  \n  * **Data Product:** Use infra or another term indicating infrastructure\
+    \ purpose  \n* **Example:** PLAT\\_INFRA — clearly indicates Platform team ownership and Infrastructure\
+    \ purpose  \n  **Alternative Examples:**  \n  * CDP\\_INFRA — Cloud Data Platform Infrastructure \
+    \ \n  * SNOW\\_ADMIN — Snowflake Administration  \n  * DATA\\_PLATFORM — Data Platform database  \n\
+    * **Important:** Choose carefully\\! This name will eventually be referenced by dozens to hundreds\
+    \ of objects, policies, and procedures. Changing it later can be complex and risky.  \n  **More Information:**\
+    \  \n  * [CREATE DATABASE](https://docs.snowflake.com/en/sql-reference/sql/create-database)  \n  *\
+    \ [Object Identifiers](https://docs.snowflake.com/en/sql-reference/identifiers)"
+
+# Cost Management & Optimization questions
+- answer_title: cost_analysis_scope
+  question_text: What scope should cost analysis cover?
+  answer_type: single-select
+  is_org_scope: false
+  options:
+    - text: Full Account
+    - text: Specific Data Products
+  guidance: |
+    **What is this asking?**
+    Choose whether to analyze costs across your entire Snowflake account or
+    focus on specific data products identified by warehouse/object naming prefixes.
+
+    **Why does this matter?**
+    Full Account analysis gives you a complete picture of where credits are
+    going. Scoping to Specific Data Products is useful when you want to
+    generate chargeback reports for individual teams or products.
+
+    **Options explained:**
+    - **Full Account**: All warehouses, databases, and compute resources are
+      included in the analysis. Recommended for initial discovery.
+    - **Specific Data Products**: Only warehouses and objects matching your
+      specified prefixes are analyzed. Useful for team-level cost attribution.
+
+    **Recommendation:** Start with Full Account to identify the biggest
+    cost drivers, then use Specific Data Products for targeted chargeback.
+
+    **More Information:**
+    * [Snowflake Cost Management Overview](https://docs.snowflake.com/en/user-guide/cost-understanding-overall)
+
+- answer_title: cost_target_prefixes
+  question_text: What data product prefixes should be included in cost analysis?
+  answer_type: list
+  is_org_scope: false
+  guidance: |
+    **What is this asking?**
+    Enter the naming prefixes used to identify warehouses, databases, and roles
+    belonging to the data products you want to analyze.
+
+    **Why does this matter?**
+    Snowflake does not have a native concept of "data product" — costs are
+    tracked at the warehouse and object level. Prefix-based filtering lets
+    you group costs by team or product using your existing naming conventions.
+
+    **Example:**
+    If your data products are named `ANALYTICS_WH`, `MARKETING_WH`,
+    `FINANCE_WH`, enter `ANALYTICS`, `MARKETING`, `FINANCE`.
+
+    **Recommendation:** Use the same prefixes defined in your Platform
+    Foundation naming convention (configured in that blueprint).
+
+    **More Information:**
+    * [Understanding Warehouse Credit Usage](https://docs.snowflake.com/en/user-guide/warehouses-overview)
+
+- answer_title: cost_attribution_method
+  question_text: How should costs be attributed to teams or data products?
+  answer_type: single-select
+  is_org_scope: false
+  options:
+    - text: Warehouse Naming Conventions
+    - text: Object Tags
+    - text: Both
+  guidance: |
+    **What is this asking?**
+    Select the method(s) used to tag or identify which team/product owns a
+    given cost item (warehouse, compute, storage).
+
+    **Why does this matter?**
+    Cost attribution (chargeback or showback) requires a way to map Snowflake
+    objects back to owning teams. The two primary approaches are naming
+    conventions and Snowflake Object Tags.
+
+    **Options explained:**
+    - **Warehouse Naming Conventions**: Uses the warehouse name prefix to
+      identify the owning team. Simple and requires no schema changes.
+      Example: `ANALYTICS_PROD_WH` → Analytics team.
+    - **Object Tags**: Uses Snowflake's native TAG feature applied to
+      warehouses and databases. More flexible and queryable via
+      `SNOWFLAKE.ACCOUNT_USAGE.TAG_REFERENCES`.
+    - **Both**: Attribution views will combine both methods, preferring
+      tag values where present and falling back to naming conventions.
+
+    **Recommendation:** Warehouse Naming is sufficient for most customers.
+    Object Tags add flexibility for multi-product warehouses.
+
+    **More Information:**
+    * [Object Tagging](https://docs.snowflake.com/en/user-guide/object-tagging)
+
+- answer_title: cost_attribution_tag_name
+  question_text: What is the name of the object tag used for cost attribution?
+  answer_type: text
+  is_org_scope: false
+  guidance: |
+    **What is this asking?**
+    Enter the fully-qualified name of the Snowflake TAG object used to label
+    warehouses and databases with their owning team or data product.
+
+    **Why does this matter?**
+    The cost attribution views created in Step 1.3 query
+    `SNOWFLAKE.ACCOUNT_USAGE.TAG_REFERENCES` using this tag name to map
+    objects to teams. The name must exactly match an existing tag.
+
+    **Example:**
+    `COST_CENTER`
+
+    **Recommendation:** Use the tag created in your Platform Foundation
+    Setup blueprint under the infrastructure/governance database.
+
+    **More Information:**
+    * [TAG_REFERENCES View](https://docs.snowflake.com/en/sql-reference/account-usage/tag_references)
+
+- answer_title: cost_optimize_warehouses
+  question_text: Do you want to run warehouse optimization analysis and generate right-sizing recommendations?
+  answer_type: single-select
+  is_org_scope: false
+  options:
+    - text: 'Yes'
+    - text: 'No'
+  guidance: |
+    **What is this asking?**
+    Choose whether to run Task 2 (Warehouse Optimization), which analyzes
+    idle warehouses, generates size recommendations, and produces ALTER
+    WAREHOUSE statements for review.
+
+    **Why does this matter?**
+    Warehouses are typically the largest cost driver in a Snowflake account.
+    Right-sizing and tuning auto-suspend settings can reduce warehouse spend
+    by 20–50% without impacting performance.
+
+    **What this includes:**
+    - Idle warehouse detection (warehouses with < 5% utilization)
+    - Query spill analysis for under-provisioned warehouses
+    - AUTO_SUSPEND setting recommendations
+    - STATEMENT_TIMEOUT configuration
+
+    **Recommendation:** Yes for any account where warehouse spend is a concern.
+    Generated SQL is for review only — nothing is auto-applied.
+
+    **More Information:**
+    * [Warehouse Utilization](https://docs.snowflake.com/en/user-guide/warehouses-load-monitoring)
+
+- answer_title: cost_auto_suspend_default
+  question_text: What should the default AUTO_SUSPEND setting be for warehouses (in seconds)?
+  answer_type: text
+  is_org_scope: false
+  guidance: |
+    **What is this asking?**
+    Enter the number of seconds of inactivity after which warehouses should
+    automatically suspend. This value is used when generating ALTER WAREHOUSE
+    statements in Step 2.3.
+
+    **Why does this matter?**
+    AUTO_SUSPEND is one of the most impactful cost controls in Snowflake.
+    A warehouse that stays running while idle wastes credits. However,
+    setting it too low for interactive workloads causes slow resume latency.
+
+    **Recommended values:**
+    - `60` — Interactive/ad-hoc workloads (BI tools, notebooks). Good balance
+      of responsiveness and cost savings.
+    - `300` — Batch/ETL workloads that run on a schedule. Longer idle
+      periods are acceptable.
+    - `1` — Maximum cost savings for development/test warehouses with
+      Snowpark Container Services or serverless alternatives.
+
+    **Default recommendation:** `60` seconds for production interactive
+    warehouses. Individual warehouse recommendations may override this.
+
+    **More Information:**
+    * [Warehouse AUTO_SUSPEND](https://docs.snowflake.com/en/user-guide/warehouses-considerations)
+
+- answer_title: cost_query_timeout
+  question_text: What is the maximum allowed query execution time in seconds?
+  answer_type: text
+  is_org_scope: false
+  guidance: |
+    **What is this asking?**
+    Enter the value (in seconds) for `STATEMENT_TIMEOUT_IN_SECONDS` to be
+    set at the account level. Queries exceeding this duration are cancelled.
+
+    **Why does this matter?**
+    Runaway queries are a top cause of unexpected cost spikes. A single
+    poorly written query or accidental cross join can run for hours and
+    consume thousands of credits. Setting a timeout provides a safety net.
+
+    **Recommended values:**
+    - `3600` (1 hour) — Standard recommendation for most accounts.
+      Rarely legitimate queries run longer.
+    - `7200` (2 hours) — For accounts with known long-running ETL jobs.
+    - `86400` (24 hours) — Only for accounts with overnight batch processing
+      that cannot be broken into smaller steps.
+
+    **Note:** Individual warehouses or users can override the account-level
+    setting if needed for specific workloads.
+
+    **More Information:**
+    * [STATEMENT_TIMEOUT_IN_SECONDS](https://docs.snowflake.com/en/sql-reference/parameters#statement-timeout-in-seconds)
+
+- answer_title: cost_enable_budgets
+  question_text: Do you want to configure Snowflake Budgets to enforce account-level spending limits?
+  answer_type: single-select
+  is_org_scope: false
+  options:
+    - text: 'Yes'
+    - text: 'No'
+  guidance: |
+    **What is this asking?**
+    Choose whether to configure Snowflake's native Budget feature, which
+    tracks credit consumption and sends alerts when thresholds are reached.
+
+    **Why does this matter?**
+    Budgets provide a hard guardrail against unexpected spend. Unlike resource
+    monitors (which operate per-warehouse), account-level budgets track all
+    compute including serverless tasks, Snowpipe, and Cortex AI.
+
+    **What this includes:**
+    - Account-level budget with monthly credit limit
+    - Alert thresholds (50%, 75%, 90%, 100%)
+    - Optional action at 100% (notification only — budgets do not
+      automatically suspend resources)
+
+    **Prerequisites:**
+    - SNOWFLAKE.BUDGET_ADMIN role or ACCOUNTADMIN
+    - A notification integration must exist
+
+    **Recommendation:** Yes for production accounts. Budgets complement
+    resource monitors — monitors control individual warehouses, budgets
+    control total account spend.
+
+    **More Information:**
+    * [Snowflake Budgets](https://docs.snowflake.com/en/user-guide/budgets)
+
+- answer_title: cost_monthly_budget
+  question_text: What is the monthly credit budget for this account?
+  answer_type: text
+  is_org_scope: false
+  guidance: |
+    **What is this asking?**
+    Enter the total number of Snowflake credits allowed per month for this
+    account. The budget alert thresholds will be calculated as percentages
+    of this value.
+
+    **Why does this matter?**
+    This is your cost ceiling. Setting it correctly ensures alerts fire
+    before you exceed your contracted or expected usage, giving you time
+    to investigate and respond.
+
+    **How to determine this value:**
+    - Check your Snowflake contract for purchased credits
+    - Review `SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY` for
+      actual 90-day average to set a realistic baseline
+    - Add 20% buffer above your average for seasonal variation
+
+    **Example:** If your account uses ~8,000 credits/month on average,
+    set the budget to `10000` to allow for spikes while still alerting
+    on anomalies.
+
+    **More Information:**
+    * [Snowflake Budgets](https://docs.snowflake.com/en/user-guide/budgets)
+
+- answer_title: cost_budget_notification_integration
+  question_text: What notification integration should receive budget alerts?
+  answer_type: text
+  is_org_scope: false
+  guidance: |
+    **What is this asking?**
+    Enter the name of the Snowflake NOTIFICATION INTEGRATION object that
+    budget alerts will be sent through. This integration must already exist.
+
+    **Why does this matter?**
+    Snowflake Budgets send alerts via notification integrations — they do
+    not send emails directly. The integration connects Snowflake to your
+    email, Slack, PagerDuty, or SNS endpoint.
+
+    **Example:** `GOVERNANCE_NOTIFICATION_INT`
+
+    **How to find existing integrations:**
+    ```sql
+    SHOW INTEGRATIONS;
+    ```
+    Look for `type = NOTIFICATION`.
+
+    **More Information:**
+    * [CREATE NOTIFICATION INTEGRATION](https://docs.snowflake.com/en/sql-reference/sql/create-notification-integration)
+
+- answer_title: cost_monitoring_warehouse
+  question_text: Which warehouse should be used to run cost monitoring queries?
+  answer_type: text
+  is_org_scope: false
+  guidance: |
+    **What is this asking?**
+    Enter the name of the warehouse that will execute the cost analysis
+    queries in Tasks 1 and 4. This warehouse runs the monitoring SQL
+    against `SNOWFLAKE.ACCOUNT_USAGE` views.
+
+    **Why does this matter?**
+    Cost monitoring queries run against `ACCOUNT_USAGE` views which can be
+    resource-intensive. Using a dedicated small warehouse prevents monitoring
+    from impacting production workloads and keeps monitoring costs predictable.
+
+    **Recommendation:** Use a dedicated XS warehouse named following your
+    naming convention, e.g., `GOVERNANCE_XS_WH`. If one does not exist,
+    the generated SQL includes a CREATE WAREHOUSE statement.
+
+    **More Information:**
+    * [Account Usage Views](https://docs.snowflake.com/en/sql-reference/account-usage)
+
+- answer_title: cost_enable_alerts
+  question_text: Do you want to configure automated cost anomaly alerts?
+  answer_type: single-select
+  is_org_scope: false
+  options:
+    - text: 'Yes'
+    - text: 'No'
+  guidance: |
+    **What is this asking?**
+    Choose whether to create Snowflake ALERT objects that fire when unusual
+    cost patterns are detected — such as warehouse credits exceeding 2x their
+    rolling average or new serverless cost categories appearing.
+
+    **Why does this matter?**
+    Proactive alerting catches cost anomalies before they appear on your
+    invoice. Common scenarios: a warehouse left running overnight, a new
+    Cortex AI workload consuming unexpected credits, or a runaway scheduled
+    task.
+
+    **What alerts are created:**
+    - Warehouse credit spike (> 2x 7-day rolling average)
+    - New serverless cost category detected
+    - Total daily spend exceeds configurable threshold
+
+    **Prerequisites:**
+    - A notification integration must exist
+    - The monitoring warehouse must have EXECUTE ALERT privilege
+
+    **More Information:**
+    * [Snowflake Alerts](https://docs.snowflake.com/en/user-guide/alerts)
+
+- answer_title: cost_alert_notification_integration
+  question_text: What notification integration should receive cost anomaly alerts?
+  answer_type: text
+  is_org_scope: false
+  guidance: |
+    **What is this asking?**
+    Enter the name of the Snowflake NOTIFICATION INTEGRATION object that
+    cost anomaly alerts will be routed through.
+
+    **Why does this matter?**
+    Alert notifications are sent via this integration to your configured
+    endpoint (email, Slack, PagerDuty, etc.). Without a valid integration
+    name the ALERT object will fail to create.
+
+    **Example:** `GOVERNANCE_NOTIFICATION_INT`
+
+    **How to find existing integrations:**
+    ```sql
+    SHOW INTEGRATIONS;
+    ```
+
+    **More Information:**
+    * [CREATE NOTIFICATION INTEGRATION](https://docs.snowflake.com/en/sql-reference/sql/create-notification-integration)
+
+- answer_title: cost_review_frequency
+  question_text: How often should the cost review report be generated?
+  answer_type: single-select
+  is_org_scope: false
+  options:
+    - text: Weekly
+    - text: Monthly
+    - text: Quarterly
+  guidance: |
+    **What is this asking?**
+    Select how frequently the automated cost review report (Step 4.3) should
+    run, summarizing spend trends, top consumers, and optimization opportunities.
+
+    **Why does this matter?**
+    Regular cost reviews create accountability and surface optimization
+    opportunities before they become budget issues. The frequency determines
+    the scheduled task cadence for the review report.
+
+    **Options explained:**
+    - **Weekly**: Recommended for accounts in active optimization phases
+      or with high credit consumption (> 5,000 credits/month). Catches
+      issues quickly but generates more report volume.
+    - **Monthly**: Standard recommendation. Aligns with typical billing
+      cycles and gives enough data for trend analysis.
+    - **Quarterly**: Appropriate for stable, low-consumption accounts
+      where spend is predictable and changes are infrequent.
+
+    **Recommendation:** Monthly for most production accounts. Switch to
+    Weekly during active cost optimization initiatives.
+
+    **More Information:**
+    * [Cost Management Best Practices](https://docs.snowflake.com/en/user-guide/cost-understanding-overall)

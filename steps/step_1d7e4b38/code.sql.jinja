@@ -1,0 +1,139 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+-- =============================================================================
+-- STEP 4.1: CREATE COST MONITORING VIEWS
+-- Blueprint: Cost Management & Optimization
+-- =============================================================================
+-- Location: {{ platform_database_name | upper }}.COST schema
+-- =============================================================================
+
+USE ROLE SYSADMIN;
+USE WAREHOUSE {{ cost_monitoring_warehouse }};
+
+{%- set db = platform_database_name | upper %}
+
+-- Ensure schema exists
+CREATE SCHEMA IF NOT EXISTS {{ db }}.COST;
+
+-- VIEW 1: WEEKLY CREDIT TREND (13-WEEK ROLLING)
+CREATE OR REPLACE VIEW {{ db }}.COST.V_COST_WEEKLY_TREND AS
+SELECT
+  DATE_TRUNC('week', wmh.start_time)                     AS week_start,
+  wmh.warehouse_name,
+  SUM(wmh.credits_used)                                  AS weekly_credits,
+  LAG(SUM(wmh.credits_used)) OVER (
+    PARTITION BY wmh.warehouse_name
+    ORDER BY DATE_TRUNC('week', wmh.start_time)
+  )                                                      AS prev_week_credits,
+  ROUND(
+    (SUM(wmh.credits_used) - LAG(SUM(wmh.credits_used)) OVER (
+      PARTITION BY wmh.warehouse_name
+      ORDER BY DATE_TRUNC('week', wmh.start_time)
+    )) / NULLIF(LAG(SUM(wmh.credits_used)) OVER (
+      PARTITION BY wmh.warehouse_name
+      ORDER BY DATE_TRUNC('week', wmh.start_time)
+    ), 0) * 100, 2
+  )                                                      AS wow_pct_change
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY wmh
+WHERE wmh.start_time > DATEADD('week', -13, CURRENT_TIMESTAMP())
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    wmh.warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %}
+GROUP BY week_start, wmh.warehouse_name;
+
+-- VIEW 2: TOP QUERIES BY COST (LAST 30 DAYS)
+-- Note: ORDER BY and LIMIT in views are not guaranteed by Snowflake; apply them at query time.
+CREATE OR REPLACE VIEW {{ db }}.COST.V_COST_TOP_QUERIES AS
+SELECT
+  qh.query_id,
+  qh.user_name,
+  qh.warehouse_name,
+  qh.warehouse_size,
+  qh.start_time,
+  ROUND(qh.execution_time / 1000, 2)                    AS execution_seconds,
+  qh.bytes_scanned / POWER(1024,3)                      AS gb_scanned,
+  qh.credits_used_cloud_services,
+  LEFT(qh.query_text, 500)                              AS query_preview
+FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY qh
+WHERE qh.start_time > DATEADD('day', -30, CURRENT_TIMESTAMP())
+  AND qh.execution_status = 'SUCCESS'
+  AND qh.execution_time > 60000   -- > 1 minute
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+  AND (
+{%- for prefix in cost_target_prefixes %}
+    qh.warehouse_name LIKE '{{ prefix | upper }}%'{% if not loop.last %} OR{% endif %}
+{%- endfor %}
+  )
+{%- endif %};
+
+-- VIEW 3: SERVERLESS CREDITS BY SERVICE AND WEEK
+CREATE OR REPLACE VIEW {{ db }}.COST.V_COST_SERVERLESS_SUMMARY AS
+SELECT
+  DATE_TRUNC('week', start_time)       AS week_start,
+  'Serverless Task'                    AS service_type,
+  SUM(credits_used)                    AS weekly_credits
+FROM SNOWFLAKE.ACCOUNT_USAGE.SERVERLESS_TASK_HISTORY
+WHERE start_time > DATEADD('week', -13, CURRENT_TIMESTAMP())
+GROUP BY week_start
+UNION ALL
+SELECT
+  DATE_TRUNC('week', start_time)       AS week_start,
+  'Snowpipe'                           AS service_type,
+  SUM(credits_used)                    AS weekly_credits
+FROM SNOWFLAKE.ACCOUNT_USAGE.PIPE_USAGE_HISTORY
+WHERE start_time > DATEADD('week', -13, CURRENT_TIMESTAMP())
+GROUP BY week_start
+UNION ALL
+SELECT
+  DATE_TRUNC('week', start_time)       AS week_start,
+  'Materialized View Refresh'          AS service_type,
+  SUM(credits_used)                    AS weekly_credits
+FROM SNOWFLAKE.ACCOUNT_USAGE.MATERIALIZED_VIEW_REFRESH_HISTORY
+WHERE start_time > DATEADD('week', -13, CURRENT_TIMESTAMP())
+GROUP BY week_start
+UNION ALL
+SELECT
+  DATE_TRUNC('week', start_time)       AS week_start,
+  'Search Optimization'                AS service_type,
+  SUM(credits_used)                    AS weekly_credits
+FROM SNOWFLAKE.ACCOUNT_USAGE.SEARCH_OPTIMIZATION_HISTORY
+WHERE start_time > DATEADD('week', -13, CURRENT_TIMESTAMP())
+GROUP BY week_start;
+
+-- VIEW 4: STORAGE GROWTH BY DATABASE (MONTHLY)
+CREATE OR REPLACE VIEW {{ db }}.COST.V_COST_STORAGE_GROWTH AS
+SELECT
+  DATE_TRUNC('month', usage_date)                       AS usage_month,
+  database_name,
+  ROUND(AVG(average_database_bytes) / POWER(1024,3), 2) AS avg_database_gb,
+  ROUND(AVG(average_failsafe_bytes)  / POWER(1024,3), 2) AS avg_failsafe_gb
+FROM SNOWFLAKE.ACCOUNT_USAGE.DATABASE_STORAGE_USAGE_HISTORY
+WHERE usage_date > DATEADD('month', -6, CURRENT_DATE())
+GROUP BY usage_month, database_name;
+
+-- VIEW 5: ANOMALY BASELINE (7-DAY ROLLING AVERAGE + 2X SPIKE THRESHOLD)
+CREATE OR REPLACE VIEW {{ db }}.COST.V_COST_ANOMALY_BASELINE AS
+SELECT
+  DATE_TRUNC('day', start_time)              AS usage_date,
+  warehouse_name,
+  SUM(credits_used)                          AS daily_credits,
+  AVG(SUM(credits_used)) OVER (
+    PARTITION BY warehouse_name
+    ORDER BY DATE_TRUNC('day', start_time)
+    ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+  )                                          AS rolling_7d_avg,
+  AVG(SUM(credits_used)) OVER (
+    PARTITION BY warehouse_name
+    ORDER BY DATE_TRUNC('day', start_time)
+    ROWS BETWEEN 7 PRECEDING AND 1 PRECEDING
+  ) * 2                                      AS spike_threshold_2x
+FROM SNOWFLAKE.ACCOUNT_USAGE.WAREHOUSE_METERING_HISTORY
+WHERE start_time > DATEADD('day', -90, CURRENT_TIMESTAMP())
+GROUP BY usage_date, warehouse_name;
+
+-- GRANT ACCESS TO FINOPS AND SYSADMIN ROLES
+GRANT USAGE ON SCHEMA {{ db }}.COST TO ROLE SYSADMIN;
+GRANT SELECT ON ALL VIEWS IN SCHEMA {{ db }}.COST TO ROLE SYSADMIN;

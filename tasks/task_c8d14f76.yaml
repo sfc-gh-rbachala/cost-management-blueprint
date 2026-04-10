@@ -1,0 +1,61 @@
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+task_id: task_c8d14f76
+slug: budget-and-governance-controls
+title: Budget & Governance Controls
+summary: |
+  Configure account-level Snowflake Budgets with threshold alerts to enforce
+  spending limits across all compute — warehouses, serverless tasks, Snowpipe,
+  and Cortex AI. Complements per-warehouse resource monitors.
+role_requirements:
+  - ACCOUNTADMIN
+external_requirements:
+  - ACCOUNTADMIN role or SNOWFLAKE.BUDGET_ADMIN system role
+  - Notification integration must exist (created in Platform Foundation Setup)
+  - Access to notification endpoint to validate alert delivery
+personas:
+  - Platform Administrator
+  - FinOps Analyst
+  - Engineering Manager
+description: |
+  ## **What You Will Accomplish**
+
+  By completing this task, you will have an account-level budget that tracks
+  total credit consumption across all compute types and sends automated alerts
+  at 50%, 75%, 90%, and 100% of your monthly limit.
+
+  ## **Steps in This Task**
+
+  | Step | Title | Purpose | Conditional |
+  |------|-------|---------|-------------|
+  | 3.1 | Create Account-Level Budgets | Create a Snowflake Budget with monthly credit limit and threshold alerts. | Requires `cost_enable_budgets = Yes` |
+  | 3.2 | Configure Budget Alerts & Actions | Assign notification integration and validate end-to-end alert delivery. | Requires `cost_enable_budgets = Yes` |
+
+  ## **Key Decisions**
+
+  | Decision | Impact |
+  |----------|--------|
+  | Monthly credit budget | Set based on contracted credits + 20% buffer above actual usage |
+  | Notification integration | Must exist before budget creation; routes to your email/Slack/SNS endpoint |
+
+  ## **Important Note**
+
+  Snowflake Budgets operate on a rolling **28-day window**, not a calendar month.
+  Budget alerts send notifications only — they do not automatically suspend resources.
+
+  ## **Deliverables**
+
+  - ✅ Account-level budget with monthly credit limit
+  - ✅ Alert thresholds at 50%, 75%, 90%, 100%
+  - ✅ Notification integration assigned and validated
+  - ✅ Test notification confirmed at target endpoint
+
+  ## **More Information**
+
+  * [Snowflake Budgets](https://docs.snowflake.com/en/user-guide/budgets) — Budget feature overview
+  * [SNOWFLAKE.CORE.ACCOUNT_BUDGET](https://docs.snowflake.com/en/sql-reference/functions/account_budget) — Budget management API
+  * [System Roles](https://docs.snowflake.com/en/user-guide/security-access-control-considerations#system-roles) — BUDGET_ADMIN role
+steps:
+- step_4c1e8d2b
+- step_5f9a3c67
+prerequisites:
+- task_a1f37d82

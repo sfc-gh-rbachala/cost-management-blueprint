@@ -1,0 +1,58 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Cost Review Report
+
+## Report Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Review Frequency** | {{ cost_review_frequency }} |
+| **Monitoring Warehouse** | {{ cost_monitoring_warehouse }} |
+| **Analysis Scope** | {{ cost_analysis_scope }} |
+
+## Task Schedule
+
+{%- if cost_review_frequency == 'Weekly' %}
+The Cost Review Report task runs every **Monday at 8am UTC**.
+
+CRON: `0 8 * * 1`
+{%- elif cost_review_frequency == 'Monthly' %}
+The Cost Review Report task runs on the **1st of each month at 8am UTC**.
+
+CRON: `0 8 1 * *`
+{%- else %}
+The Cost Review Report task runs on the **1st of January, April, July, and October at 8am UTC**.
+
+CRON: `0 8 1 1,4,7,10 *`
+{%- endif %}
+
+## Report Sections
+
+| Section | Description |
+|---------|-------------|
+| Executive Summary | Total credits vs. prior period, % change |
+| Top 10 Warehouses | Ranked by credits with trend indicator |
+| Serverless Summary | Credits by service type |
+| Storage Growth | Month-over-month by database |
+| Optimization Opportunities | Warehouses with high idle time or low utilization |
+
+## Starting the Task
+
+After applying, start the task:
+```sql
+ALTER TASK {{ platform_database_name | upper }}.COST.COST_REVIEW_REPORT RESUME;
+```
+
+Verify the task is scheduled:
+```sql
+SHOW TASKS LIKE 'COST_REVIEW_REPORT' IN SCHEMA {{ platform_database_name | upper }}.COST;
+```
+
+Monitor execution:
+```sql
+SELECT *
+FROM TABLE(INFORMATION_SCHEMA.TASK_HISTORY(
+  TASK_NAME => 'COST_REVIEW_REPORT',
+  SCHEDULED_TIME_RANGE_START => DATEADD('day', -7, CURRENT_TIMESTAMP())
+))
+ORDER BY SCHEDULED_TIME DESC;
+```

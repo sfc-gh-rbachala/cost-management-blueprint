@@ -1,0 +1,48 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Cost Anomaly Alerts
+
+## Alert Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Notification Integration** | {{ cost_alert_notification_integration }} |
+| **Monitoring Warehouse** | {{ cost_monitoring_warehouse }} |
+| **Analysis Scope** | {{ cost_analysis_scope }} |
+
+## Alerts Created
+
+| Alert Name | Schedule | Trigger Condition |
+|------------|----------|------------------|
+| `COST_ALERT_WAREHOUSE_SPIKE` | Every 1 hour | Warehouse credits > 2x 7-day rolling average (yesterday) |
+| `COST_ALERT_NEW_SERVERLESS` | Every 6 hours | New service type in serverless history |
+
+> **Note:** Alerts check yesterday's data (`CURRENT_DATE() - 1`) because `ACCOUNT_USAGE` views
+> have up to a 3-hour ingestion lag. Checking `CURRENT_DATE()` can produce empty results early in the day.
+
+## Required: Resume Alerts After Creation
+
+**Alerts are created in `SUSPENDED` state and will not fire until explicitly resumed.**
+After running the SQL above, execute:
+
+```sql
+ALTER ALERT {{ platform_database_name | upper }}.COST.COST_ALERT_WAREHOUSE_SPIKE RESUME;
+ALTER ALERT {{ platform_database_name | upper }}.COST.COST_ALERT_NEW_SERVERLESS RESUME;
+```
+
+These RESUME statements are included at the end of the generated SQL in this step.
+
+## Monitor Alert Execution
+
+```sql
+SELECT alert_name, state, scheduled_time, condition_query_error_message
+FROM SNOWFLAKE.ACCOUNT_USAGE.ALERT_HISTORY
+WHERE scheduled_time > DATEADD('day', -7, CURRENT_TIMESTAMP())
+ORDER BY scheduled_time DESC;
+```
+
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+
+## Scoped Alerts
+
+Spike detection is filtered to warehouses matching prefixes: **{{ cost_target_prefixes | join(', ') }}**.
+{%- endif %}

@@ -1,0 +1,74 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Cost Attribution Views
+
+## Attribution Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Attribution Method** | {{ cost_attribution_method }} |
+{%- if cost_attribution_method == 'Object Tags' or cost_attribution_method == 'Both' %}
+| **Tag Name** | `{{ platform_database_name | upper }}.COST.{{ cost_attribution_tag_name | upper }}` |
+{%- endif %}
+| **Analysis Scope** | {{ cost_analysis_scope }} |
+
+## Views Created
+
+| View | Description |
+|------|-------------|
+| `V_COST_ATTRIBUTION_DAILY` | Daily credits per team/data product |
+| `V_COST_ATTRIBUTION_MONTHLY` | Monthly rollup with credit totals and estimated USD cost |
+{%- if cost_attribution_method == 'Object Tags' or cost_attribution_method == 'Both' %}
+| `V_COST_ATTRIBUTION_BY_TAG` | Attribution by `{{ cost_attribution_tag_name }}` tag value |
+{%- endif %}
+
+## Attribution Logic
+
+{%- if cost_attribution_method == 'Warehouse Naming Conventions' %}
+### Warehouse Naming Attribution
+
+Team ownership is derived from warehouse name prefixes. The view maps prefixes to team names using a CASE expression. Warehouses not matching any known prefix are grouped as `UNATTRIBUTED`.
+
+To add new team mappings, update the `V_COST_ATTRIBUTION_DAILY` view definition with the new prefix → team mapping.
+{%- elif cost_attribution_method == 'Object Tags' %}
+### Object Tag Attribution
+
+Team ownership is derived from the `{{ platform_database_name | upper }}.COST.{{ cost_attribution_tag_name | upper }}` tag applied to each warehouse. Warehouses without this tag applied are grouped as `UNTAGGED`.
+
+Ensure the tag is applied to all warehouses:
+```sql
+ALTER WAREHOUSE <warehouse_name> SET TAG {{ platform_database_name | upper }}.COST.{{ cost_attribution_tag_name | upper }} = '<team_name>';
+```
+{%- else %}
+### Hybrid Attribution (Naming + Tags)
+
+Both methods are combined. Tag values take precedence; naming conventions are used as fallback for untagged warehouses. This gives you flexibility during a tag rollout without losing attribution coverage.
+{%- endif %}
+
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+
+## Scoped Prefixes
+
+Attribution views are filtered to data products matching: **{{ cost_target_prefixes | join(', ') }}**.
+{%- endif %}
+
+## Granting Access
+
+After view creation, grant SELECT to your FinOps and team lead roles:
+```sql
+GRANT SELECT ON ALL VIEWS IN SCHEMA {{ platform_database_name | upper }}.COST TO ROLE FINOPS_ANALYST;
+```
+
+## Scope Configuration
+
+The remaining tasks are optional. Review each option and confirm your selections before proceeding.
+
+| Task | Your Selection | Description |
+|------|---------------|-------------|
+| **Task 2 — Warehouse Optimization** | {{ cost_optimize_warehouses }} | Identify idle and over-provisioned warehouses; generate right-sizing and AUTO_SUSPEND recommendations |
+| **Task 3 — Budget & Governance Controls** | {{ cost_enable_budgets }} | Configure account-level Snowflake Budgets with threshold alerts at 50%, 75%, 90%, and 100% |
+| **Task 4 — Cost Anomaly Alerts** | {{ cost_enable_alerts }} | Create ALERT objects for warehouse credit spikes and new serverless cost categories |
+
+{%- if cost_optimize_warehouses == 'No' and cost_enable_budgets == 'No' and cost_enable_alerts == 'No' %}
+
+> **Note:** All optional tasks are disabled. Task 4 will still create monitoring views and the scheduled cost review report.
+{%- endif %}

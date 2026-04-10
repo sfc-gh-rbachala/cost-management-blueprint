@@ -1,0 +1,47 @@
+{#- Author: Richie Bachala (richie.bachala@snowflake.com) -#}
+# Warehouse Right-Sizing Analysis
+
+## Analysis Configuration
+
+| Parameter | Value |
+|-----------|-------|
+| **Analysis Scope** | {{ cost_analysis_scope }} |
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+| **Target Prefixes** | {{ cost_target_prefixes | join(', ') }} |
+{%- endif %}
+| **Monitoring Warehouse** | {{ cost_monitoring_warehouse }} |
+
+## Queries Generated
+
+| # | Query | Purpose |
+|---|-------|---------|
+| 1 | Query Spill Analysis | Warehouses with local or remote disk spill |
+| 2 | Avg Query Size Distribution | Distribution of query execution times per warehouse |
+| 3 | Over-Provisioned Candidates | Large warehouses running mostly < 1 second queries |
+| 4 | Resize Recommendations | Generated ALTER WAREHOUSE statements for review |
+
+## Recommendations Generated
+
+The analysis generates `ALTER WAREHOUSE` statements for these scenarios:
+
+| Scenario | Current → Recommended | Savings |
+|----------|----------------------|---------|
+| XL running avg < 1s queries | XL → S | 75% on warehouse spend |
+| L with no remote spill | L → M | 50% on warehouse spend |
+| XS with high remote spill | XS → S or M | Improved performance |
+
+> **All generated ALTER statements are for review only.** Apply after confirming with warehouse owners and testing in non-production.
+
+{%- if cost_analysis_scope == 'Specific Data Products' %}
+
+## Scoped Analysis
+
+Analysis is limited to warehouses matching prefixes: **{{ cost_target_prefixes | join(', ') }}**.
+{%- endif %}
+
+## Applying Changes Safely
+
+1. Review generated ALTER statements with warehouse owners
+2. Apply changes to dev/test warehouses first
+3. Monitor query performance (execution time, spill) for 1 week
+4. Roll back if P99 query time increases > 20%

@@ -1,0 +1,60 @@
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+task_id: task_d7e25a91
+slug: ongoing-cost-monitoring
+title: Ongoing Cost Monitoring
+summary: |
+  Create persistent monitoring views, configure cost anomaly alerts, and
+  schedule a recurring cost review report. Establishes the ongoing governance
+  cadence for cost management after the initial optimization is complete.
+role_requirements:
+  - SYSADMIN
+  - ACCOUNTADMIN
+external_requirements:
+  - SYSADMIN role for creating views, tasks, and alerts in the governance database
+  - Governance/infrastructure database must exist
+  - Task 1 (Cost Visibility & Attribution) must be completed — monitoring views depend on attribution schema
+  - Notification integration must exist (for alerts and report delivery)
+personas:
+  - Platform Administrator
+  - FinOps Analyst
+description: |
+  ## **What You Will Accomplish**
+
+  By completing this task, you will have a persistent monitoring infrastructure
+  that tracks cost trends week-over-week, alerts on anomalies in real time,
+  and generates a scheduled cost review report for your team.
+
+  ## **Steps in This Task**
+
+  | Step | Title | Purpose | Conditional |
+  |------|-------|---------|-------------|
+  | 4.1 | Create Cost Monitoring Views | Persistent views for weekly trends, top queries, serverless summary, storage growth, anomaly baseline. | No |
+  | 4.2 | Configure Cost Anomaly Alerts | Snowflake ALERT objects for warehouse credit spikes and new serverless categories. | Requires `cost_enable_alerts = Yes` |
+  | 4.3 | Generate Cost Review Report | Scheduled task that generates and delivers a periodic cost summary report. | No |
+
+  ## **Key Decisions**
+
+  | Decision | Impact |
+  |----------|--------|
+  | Alert notification integration | Routes cost anomaly alerts to your endpoint |
+  | Review frequency (Weekly/Monthly/Quarterly) | Sets the scheduled task cadence for the review report |
+  | Enable alerts (Yes/No) | Determines whether ALERT objects are created |
+
+  ## **Deliverables**
+
+  - ✅ Five monitoring views in `GOVERNANCE.COST` schema
+  - ✅ Cost anomaly alerts (if enabled): warehouse spike + new serverless detection
+  - ✅ Scheduled `COST_REVIEW_REPORT` task with configured frequency
+  - ✅ Report delivered to notification endpoint on schedule
+
+  ## **More Information**
+
+  * [Snowflake Alerts](https://docs.snowflake.com/en/user-guide/alerts) — Alert feature overview
+  * [CREATE TASK](https://docs.snowflake.com/en/sql-reference/sql/create-task) — Task scheduling
+  * [ALERT_HISTORY](https://docs.snowflake.com/en/sql-reference/account-usage/alert_history) — Alert execution audit log
+steps:
+- step_1d7e4b38
+- step_e8b2f5c9
+- step_9c6d1e3f
+prerequisites:
+- task_a1f37d82

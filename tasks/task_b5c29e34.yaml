@@ -1,0 +1,67 @@
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+task_id: task_b5c29e34
+slug: warehouse-optimization
+title: Warehouse Optimization
+summary: |
+  Identify idle and over-provisioned warehouses, generate right-sizing
+  recommendations, and apply AUTO_SUSPEND and query timeout controls.
+  The largest cost reduction lever for most Snowflake accounts.
+role_requirements:
+  - ACCOUNTADMIN
+  - SYSADMIN
+external_requirements:
+  - ACCOUNTADMIN role for reading Account Usage views and setting account parameters
+  - SYSADMIN or warehouse ownership for applying ALTER WAREHOUSE statements
+  - At least 30 days of warehouse usage history
+  - Review generated ALTER statements with warehouse owners before applying
+personas:
+  - Platform Administrator
+  - FinOps Analyst
+description: |
+  ## **What You Will Accomplish**
+
+  By completing this task, you will have identified your highest-cost
+  optimization opportunities, generated ALTER WAREHOUSE statements for review,
+  and configured account-level query timeout controls to prevent runaway queries.
+
+  ## **Steps in This Task**
+
+  | Step | Title | Purpose | Conditional |
+  |------|-------|---------|-------------|
+  | 2.1 | Identify Idle & Underutilized Warehouses | Find dormant warehouses and high idle-credit consumers. | Requires `cost_optimize_warehouses = Yes` |
+  | 2.2 | Right-Size Warehouses | Analyze spill and query profiles; generate resize recommendations. | Requires `cost_optimize_warehouses = Yes` |
+  | 2.3 | Optimize Auto-Suspend & Auto-Resume | Generate ALTER WAREHOUSE statements for AUTO_SUSPEND tuning. | Requires `cost_optimize_warehouses = Yes` |
+  | 2.4 | Configure Query Timeout Controls | Set STATEMENT_TIMEOUT_IN_SECONDS to cap runaway queries. | Requires `cost_optimize_warehouses = Yes` |
+
+  ## **Key Decisions**
+
+  | Decision | Impact |
+  |----------|--------|
+  | AUTO_SUSPEND target value | Lower = more savings; review interactive workload tolerance |
+  | Query timeout value | Lower = safer; confirm no legitimate queries exceed the threshold |
+
+  ## **Important Note**
+
+  All generated ALTER WAREHOUSE and ALTER ACCOUNT statements are for **review
+  only**. They are not automatically applied. Review with warehouse owners
+  and test in non-production before applying to production.
+
+  ## **Deliverables**
+
+  - ✅ Dormant and low-utilization warehouse report
+  - ✅ Disk spill analysis with right-sizing recommendations
+  - ✅ Generated ALTER WAREHOUSE statements for AUTO_SUSPEND optimization
+  - ✅ Account-level STATEMENT_TIMEOUT_IN_SECONDS applied
+
+  ## **More Information**
+
+  * [Warehouse Considerations](https://docs.snowflake.com/en/user-guide/warehouses-considerations) — Sizing and suspend settings
+  * [STATEMENT_TIMEOUT_IN_SECONDS](https://docs.snowflake.com/en/sql-reference/parameters#statement-timeout-in-seconds) — Query timeout parameter
+  * [QUERY_HISTORY](https://docs.snowflake.com/en/sql-reference/account-usage/query_history) — Spill and execution metrics
+steps:
+- step_f1b8e3c4
+- step_9d5a7f26
+- step_2e6c8d14
+- step_7b3f9e5a
+prerequisites:
+- task_a1f37d82

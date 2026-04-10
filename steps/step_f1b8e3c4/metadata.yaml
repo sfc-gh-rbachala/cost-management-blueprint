@@ -1,0 +1,11 @@
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+step_id: step_f1b8e3c4
+slug: identify-idle-and-underutilized-warehouses
+title: Identify Idle & Underutilized Warehouses
+step_type: GENERAL
+published: true
+visibility_conditions:
+- answer_title: cost_optimize_warehouses
+  enabled: true
+  operator: is
+  value: 'Yes'

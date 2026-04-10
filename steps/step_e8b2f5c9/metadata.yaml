@@ -1,0 +1,11 @@
+# Author: Richie Bachala (richie.bachala@snowflake.com)
+step_id: step_e8b2f5c9
+slug: configure-cost-anomaly-alerts
+title: Configure Cost Anomaly Alerts
+step_type: GENERAL
+published: true
+visibility_conditions:
+- answer_title: cost_enable_alerts
+  enabled: true
+  operator: is
+  value: 'Yes'
